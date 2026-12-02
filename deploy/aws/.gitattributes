@@ -1,0 +1,8 @@
+# Shell scripts and cloud-init templates run on Linux and break with Windows line endings
+*.sh     text eol=lf
+*.tftpl  text eol=lf
+*.tf     text eol=lf
+*.tfvars text eol=lf
+*.hcl    text eol=lf
+*.yml    text eol=lf
+*.ps1    text eol=crlf

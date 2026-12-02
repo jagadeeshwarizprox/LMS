@@ -1,0 +1,162 @@
+# Build the LMS and publish it to one AWS environment.
+#
+# Runs on GitHub's Linux machines, so nothing is built on a laptop. It only PUBLISHES:
+# the API image goes to ECR and the site to S3 + CloudFront. It never runs Terraform and
+# cannot change infrastructure; putting a new API image into service is done from the
+# admin's machine with deploy/aws/scripts/windows/roll-api.ps1, which shows a plan first.
+#
+# Setup (once per environment), see deploy/aws/docs/06-windows-and-github-actions.md:
+#   GitHub → Settings → Environments → dev / test / prod → Environment variables, from
+#   `terraform output github_environment_variables`. No secrets and no AWS keys are stored:
+#   the job signs in with GitHub's OIDC token to a role that can only publish.
+#   For prod, add Required reviewers on the prod environment.
+name: AWS publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment"
+        required: true
+        default: dev
+        type: choice
+        options: [dev, test, prod]
+      parts:
+        description: "What to publish"
+        required: true
+        default: both
+        type: choice
+        options: [both, api, frontend]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: aws-publish-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+    steps:
+      - name: Check the environment is set up
+        run: |
+          missing=""
+          for v in AWS_ROLE_ARN AWS_REGION ECR_REPOSITORY_URL WEB_BUCKET CLOUDFRONT_DISTRIBUTION_ID SITE_URL; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::GitHub environment '${{ inputs.environment }}' is missing:$missing (copy them from terraform output github_environment_variables)"
+            exit 1
+          fi
+        env:
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          ECR_REPOSITORY_URL: ${{ vars.ECR_REPOSITORY_URL }}
+          WEB_BUCKET: ${{ vars.WEB_BUCKET }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+          SITE_URL: ${{ vars.SITE_URL }}
+
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Image tag
+        id: tag
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      # ---------------------------------------------------------------- API image
+      - name: Log in to ECR
+        if: inputs.parts != 'frontend'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        if: inputs.parts != 'frontend'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push the API image (backend/Dockerfile, unchanged)
+        if: inputs.parts != 'frontend'
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          platforms: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
+          push: true
+          tags: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+          provenance: false
+
+      # ---------------------------------------------------------------- frontend
+      - uses: actions/setup-node@v4
+        if: inputs.parts != 'api'
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the frontend
+        if: inputs.parts != 'api'
+        working-directory: frontend
+        env:
+          VITE_API_BASE: /api
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -f dist/index.html
+
+      - name: Upload to S3 and refresh CloudFront
+        if: inputs.parts != 'api'
+        env:
+          BUCKET: ${{ vars.WEB_BUCKET }}
+          DIST_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          # hashed assets: a year (Vite renames them on every change)
+          aws s3 sync frontend/dist/assets "s3://$BUCKET/assets" --delete \
+            --cache-control "public, max-age=31536000, immutable"
+          # everything else except the shell: five minutes
+          aws s3 sync frontend/dist "s3://$BUCKET" --delete \
+            --exclude "assets/*" --exclude "index.html" --cache-control "public, max-age=300"
+          # the app shell: never cached, so a release reaches everyone on the next load
+          aws s3 cp frontend/dist/index.html "s3://$BUCKET/index.html" \
+            --cache-control "no-store" --content-type "text/html; charset=utf-8"
+          INV="$(aws cloudfront create-invalidation --distribution-id "$DIST_ID" \
+            --paths "/index.html" "/" --query Invalidation.Id --output text)"
+          aws cloudfront wait invalidation-completed --distribution-id "$DIST_ID" --id "$INV"
+
+      # ---------------------------------------------------------------- checks
+      - name: Smoke test from outside
+        env:
+          SITE: ${{ vars.SITE_URL }}
+        run: |
+          fail=0
+          check() {
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$3" || echo 000)"
+            if [ "$code" = "$2" ]; then echo "ok    $1 ($code)"; else echo "FAIL  $1 (got $code, wanted $2)"; fail=1; fi
+          }
+          check "site shell"          200 "$SITE/"
+          check "deep link (/staff)"  200 "$SITE/staff"
+          # the API answers only once an image has been rolled out from the admin machine
+          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE/api/health" || echo 000)"
+          echo "info  API health through CloudFront: $code (200 once roll-api.ps1 has run)"
+          [ "$fail" -eq 0 ]
+
+      - name: Next step
+        if: inputs.parts != 'frontend'
+        run: |
+          {
+            echo "### API image pushed: \`${{ steps.tag.outputs.tag }}\`"
+            echo
+            echo "It is NOT running yet. On the admin machine, in PowerShell:"
+            echo
+            echo '```powershell'
+            echo "cd deploy\aws"
+            echo ".\scripts\windows\roll-api.ps1 -Env ${{ inputs.environment }} -Tag ${{ steps.tag.outputs.tag }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

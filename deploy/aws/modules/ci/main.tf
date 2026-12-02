@@ -1,0 +1,78 @@
+# The role GitHub Actions assumes to publish one environment.
+#
+# It can push images to this environment's ECR repository, write this environment's
+# web bucket and invalidate its CloudFront distribution. Nothing else: it cannot touch
+# Terraform state, ECS, IAM, secrets or any other environment, so every infrastructure
+# change (including which image runs) still goes through a plan someone approves.
+#
+# Trust is limited to jobs in one repository that run in the GitHub environment of the
+# same name (the workflow's `environment:`), so a prod reviewer rule in GitHub gates prod.
+
+data "aws_iam_openid_connect_provider" "github" {
+  url = "https://token.actions.githubusercontent.com"
+}
+
+resource "aws_iam_role" "ci" {
+  name                 = "${var.name_prefix}-github-ci"
+  max_session_duration = 3600
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = data.aws_iam_openid_connect_provider.github.arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:environment:${var.github_environment}"
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "publish" {
+  name = "publish"
+  role = aws_iam_role.ci.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = ["ecr:GetAuthorizationToken"]
+        Resource = "*"
+      },
+      {
+        Sid    = "EcrPush"
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer",
+          "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload",
+          "ecr:PutImage", "ecr:DescribeImages"
+        ]
+        Resource = var.ecr_repository_arn
+      },
+      {
+        Sid      = "WebBucketList"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = var.web_bucket_arn
+      },
+      {
+        Sid      = "WebBucketObjects"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "${var.web_bucket_arn}/*"
+      },
+      {
+        Sid      = "Invalidate"
+        Effect   = "Allow"
+        Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
+        Resource = var.distribution_arn
+      }
+    ]
+  })
+}

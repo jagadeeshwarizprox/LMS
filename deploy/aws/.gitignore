@@ -1,0 +1,14 @@
+# Terraform working files. Plans and state can hold sensitive values: never commit them.
+.terraform/
+*.tfplan
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+# atlas/backend.hcl names the state bucket; the .example stays committed
+atlas/backend.hcl
+# image.auto.tfvars IS committed on purpose: it records the image tag each environment runs
