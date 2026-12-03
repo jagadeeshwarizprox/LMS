@@ -56,3 +56,7 @@ deletion_protection = false
 
 # ---- GitHub Actions: the repository whose workflow builds and publishes this environment
 github_repository = "jagadeeshwarizprox/LMS"
+# GitHub sends this repository's OIDC subject with its numeric ids
+# (repo:jagadeeshwarizprox@293755240/LMS@1358991860:environment:<env>); not secrets
+github_owner_id      = "293755240"
+github_repository_id = "1358991860"

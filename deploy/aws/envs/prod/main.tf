@@ -187,10 +187,12 @@ module "ci" {
   source = "../../modules/ci"
   count  = var.github_repository != "" ? 1 : 0
 
-  name_prefix         = local.name_prefix
-  github_repository   = var.github_repository
-  github_environment  = var.environment
-  ecr_repository_arns = concat([module.api.ecr_repository_arn], local.use_domain ? [] : [module.web[0].ecr_repository_arn])
-  web_bucket_arn      = local.use_domain ? module.frontend[0].bucket_arn : ""
-  distribution_arn    = local.use_domain ? module.frontend[0].distribution_arn : ""
+  name_prefix          = local.name_prefix
+  github_repository    = var.github_repository
+  github_environment   = var.environment
+  github_owner_id      = var.github_owner_id
+  github_repository_id = var.github_repository_id
+  ecr_repository_arns  = concat([module.api.ecr_repository_arn], local.use_domain ? [] : [module.web[0].ecr_repository_arn])
+  web_bucket_arn       = local.use_domain ? module.frontend[0].bucket_arn : ""
+  distribution_arn     = local.use_domain ? module.frontend[0].distribution_arn : ""
 }

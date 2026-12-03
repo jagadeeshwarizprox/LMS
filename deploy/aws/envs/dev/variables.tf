@@ -214,3 +214,15 @@ variable "web_desired_count" {
   type        = number
   default     = 0
 }
+
+variable "github_owner_id" {
+  description = "Numeric GitHub id of the repository owner (GitHub's id-based OIDC subject). Not a secret."
+  type        = string
+  default     = ""
+}
+
+variable "github_repository_id" {
+  description = "Numeric GitHub id of the repository. Not a secret."
+  type        = string
+  default     = ""
+}

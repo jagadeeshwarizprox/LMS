@@ -12,6 +12,20 @@ data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
 
+locals {
+  # GitHub sends the subject either as repo:<owner>/<repo>:environment:<env>, or (newer
+  # repositories) with the immutable ids: repo:<owner>@<owner_id>/<repo>@<repo_id>:environment:<env>.
+  # Both are accepted, each matched exactly; no wildcard, so no other account can match.
+  owner = split("/", var.github_repository)[0]
+  repo  = split("/", var.github_repository)[1]
+  subjects = concat(
+    ["repo:${var.github_repository}:environment:${var.github_environment}"],
+    var.github_owner_id != "" && var.github_repository_id != "" ? [
+      "repo:${local.owner}@${var.github_owner_id}/${local.repo}@${var.github_repository_id}:environment:${var.github_environment}"
+    ] : []
+  )
+}
+
 resource "aws_iam_role" "ci" {
   name                 = "${var.name_prefix}-github-ci"
   max_session_duration = 3600
@@ -25,7 +39,7 @@ resource "aws_iam_role" "ci" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:environment:${var.github_environment}"
+          "token.actions.githubusercontent.com:sub" = local.subjects
         }
       }
     }]

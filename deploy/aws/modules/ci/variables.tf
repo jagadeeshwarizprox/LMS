@@ -27,3 +27,15 @@ variable "distribution_arn" {
   type    = string
   default = ""
 }
+
+variable "github_owner_id" {
+  description = "Numeric id of the repository owner, for GitHub's id-based OIDC subject. Empty = classic subject only."
+  type        = string
+  default     = ""
+}
+
+variable "github_repository_id" {
+  description = "Numeric id of the repository, for GitHub's id-based OIDC subject."
+  type        = string
+  default     = ""
+}
