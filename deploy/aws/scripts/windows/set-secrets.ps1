@@ -24,12 +24,17 @@ param(
 # Native tools report through exit codes; "Stop" would turn their stderr into exceptions.
 $ErrorActionPreference = 'Continue'
 
+# Every new PowerShell window starts without the profile; say so instead of failing deep inside terraform
+if ([string]::IsNullOrWhiteSpace($env:AWS_PROFILE) -and [string]::IsNullOrWhiteSpace($env:AWS_ACCESS_KEY_ID)) {
+    throw 'No AWS profile in this window. Run:  $env:AWS_PROFILE = "lms"   and then this script again.'
+}
+
 $envDir = Join-Path $PSScriptRoot "..\..\envs\$Env" | Resolve-Path | Select-Object -ExpandProperty Path
 
 function Get-TfOutput([string]$Name) {
     $v = & terraform "-chdir=$envDir" output -raw $Name
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($v)) {
-        throw "terraform output $Name failed in $envDir. Has 'terraform apply' run for $Env?"
+        throw "terraform output $Name failed in $envDir. Has 'terraform apply' run for ${Env}?"
     }
     return $v.Trim()
 }
@@ -64,10 +69,12 @@ $values = [ordered]@{}
 foreach ($k in $keys) {
     $has = $current.ContainsKey($k) -and $current[$k] -ne ''
     $hint = if ($has) { 'set; Enter keeps it' } else { 'empty' }
-    if ($k -eq 'JWT_SECRET') { $hint = "$hint; type generate for a new one" }
+    if ($k -eq 'JWT_SECRET') { $hint = if ($has) { "$hint; type generate for a new one" } else { 'Enter or generate makes a new random one' } }
     $v = ConvertFrom-Secure (Read-Host -AsSecureString "$k ($hint)")
+    if ($k -eq 'JWT_SECRET') { $v = $v.Trim() }
     if ($v -eq '' -and $has) { $v = $current[$k] }
-    if ($k -eq 'JWT_SECRET' -and $v -eq 'generate') { $v = New-RandomSecret; Write-Host '  a new random JWT_SECRET was generated' }
+    # nothing stored yet and nothing typed, or "generate": make one rather than refuse
+    if ($k -eq 'JWT_SECRET' -and ($v -eq 'generate' -or $v -eq '')) { $v = New-RandomSecret; Write-Host '  a new random JWT_SECRET was generated' }
     $values[$k] = $v
 }
 $current = $null

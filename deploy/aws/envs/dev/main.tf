@@ -5,14 +5,17 @@
 # before changing one).
 
 locals {
-  name_prefix     = "${var.project}-${var.environment}"
-  api_domain_name = var.api_domain_name != "" ? var.api_domain_name : "api.${var.domain_name}"
-  hosted_zone_id  = var.create_dns ? data.aws_route53_zone.this[0].zone_id : ""
+  name_prefix = "${var.project}-${var.environment}"
+  # no domain (dev for now): no CloudFront, no certificates, no DNS. The site runs as a
+  # container behind the load balancer and both are reached on its own AWS address.
+  use_domain      = var.domain_name != ""
+  api_domain_name = var.api_domain_name != "" ? var.api_domain_name : (local.use_domain ? "api.${var.domain_name}" : "")
+  hosted_zone_id  = var.create_dns && local.use_domain ? data.aws_route53_zone.this[0].zone_id : ""
   ollama_url      = var.ai_enabled ? module.ai[0].ollama_url : ""
 }
 
 data "aws_route53_zone" "this" {
-  count = var.create_dns ? 1 : 0
+  count = var.create_dns && local.use_domain ? 1 : 0
 
   name         = var.hosted_zone_name
   private_zone = false
@@ -114,14 +117,16 @@ module "api" {
   log_retention_days                 = var.log_retention_days
   deletion_protection                = var.deletion_protection
   ecr_force_delete                   = var.environment != "prod"
+  web_enabled                        = !local.use_domain
 
   # the task must be able to mount before it starts
   depends_on = [module.efs]
 }
 
-# ---------------------------------------------------------------- frontend on S3 + CloudFront
+# ---------------------------------------------------------------- frontend on S3 + CloudFront (with a domain)
 module "frontend" {
   source = "../../modules/frontend"
+  count  = local.use_domain ? 1 : 0
 
   providers = {
     aws           = aws
@@ -137,6 +142,27 @@ module "frontend" {
   web_acl_arn     = var.web_acl_arn
 }
 
+# ---------------------------------------------------------------- frontend as a container (no domain)
+module "web" {
+  source = "../../modules/web"
+  count  = local.use_domain ? 0 : 1
+
+  name_prefix           = local.name_prefix
+  vpc_id                = module.network.vpc_id
+  app_subnet_ids        = module.network.app_subnet_ids
+  assign_public_ip      = module.network.app_assign_public_ip
+  cluster_arn           = module.api.cluster_arn
+  alb_security_group_id = module.api.alb_security_group_id
+  target_group_arn      = module.api.web_target_group_arn
+  execution_role_arn    = module.api_base.execution_role_arn
+  image_tag             = var.web_image_tag
+  desired_count         = var.web_desired_count
+  cpu_architecture      = var.api_cpu_architecture
+  use_fargate_spot      = var.api_use_fargate_spot
+  log_retention_days    = var.log_retention_days
+  ecr_force_delete      = var.environment != "prod"
+}
+
 # ---------------------------------------------------------------- alarms and budget
 module "monitoring" {
   source = "../../modules/monitoring"
@@ -149,6 +175,7 @@ module "monitoring" {
   cluster_name            = module.api.cluster_name
   service_name            = module.api.service_name
   log_group_name          = module.api.log_group_name
+  ollama_enabled          = var.ai_enabled
   ollama_instance_id      = var.ai_enabled ? module.ai[0].instance_id : ""
   monthly_budget_usd      = var.monthly_budget_usd
 }
@@ -160,10 +187,10 @@ module "ci" {
   source = "../../modules/ci"
   count  = var.github_repository != "" ? 1 : 0
 
-  name_prefix        = local.name_prefix
-  github_repository  = var.github_repository
-  github_environment = var.environment
-  ecr_repository_arn = module.api.ecr_repository_arn
-  web_bucket_arn     = module.frontend.bucket_arn
-  distribution_arn   = module.frontend.distribution_arn
+  name_prefix         = local.name_prefix
+  github_repository   = var.github_repository
+  github_environment  = var.environment
+  ecr_repository_arns = concat([module.api.ecr_repository_arn], local.use_domain ? [] : [module.web[0].ecr_repository_arn])
+  web_bucket_arn      = local.use_domain ? module.frontend[0].bucket_arn : ""
+  distribution_arn    = local.use_domain ? module.frontend[0].distribution_arn : ""
 }

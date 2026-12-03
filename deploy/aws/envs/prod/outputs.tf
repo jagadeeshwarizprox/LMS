@@ -1,14 +1,16 @@
 output "site_url" {
-  value = "https://${var.domain_name}"
+  description = "Where people open the LMS."
+  value       = module.api.site_url
 }
 
 output "api_url" {
-  value = "https://${local.api_domain_name}"
+  description = "The API's own address (the same as site_url without a domain)."
+  value       = local.use_domain ? "https://${local.api_domain_name}" : module.api.site_url
 }
 
 output "cloudfront_domain_name" {
   description = "CNAME target for domain_name when DNS is not in Route 53."
-  value       = module.frontend.distribution_domain_name
+  value       = local.use_domain ? module.frontend[0].distribution_domain_name : ""
 }
 
 output "alb_dns_name" {
@@ -19,18 +21,27 @@ output "alb_dns_name" {
 output "certificate_validation_records" {
   description = "Only when create_dns = false: CNAMEs to create at your DNS provider."
   value = {
-    site = module.frontend.certificate_validation_records
+    site = local.use_domain ? module.frontend[0].certificate_validation_records : []
     api  = module.api.certificate_validation_records
   }
 }
 
 output "web_bucket" {
   description = "Where scripts/deploy-frontend.sh uploads the build."
-  value       = module.frontend.bucket_name
+  value       = local.use_domain ? module.frontend[0].bucket_name : ""
 }
 
 output "cloudfront_distribution_id" {
-  value = module.frontend.distribution_id
+  value = local.use_domain ? module.frontend[0].distribution_id : ""
+}
+
+output "web_ecr_repository_url" {
+  description = "Where the site image goes when the site runs as a container (no domain)."
+  value       = local.use_domain ? "" : module.web[0].ecr_repository_url
+}
+
+output "web_service_name" {
+  value = local.use_domain ? "" : module.web[0].service_name
 }
 
 output "ecr_repository_url" {
@@ -96,9 +107,10 @@ output "github_environment_variables" {
     AWS_ROLE_ARN               = var.github_repository != "" ? module.ci[0].role_arn : ""
     AWS_REGION                 = var.region
     ECR_REPOSITORY_URL         = module.api.ecr_repository_url
-    WEB_BUCKET                 = module.frontend.bucket_name
-    CLOUDFRONT_DISTRIBUTION_ID = module.frontend.distribution_id
-    SITE_URL                   = "https://${var.domain_name}"
+    WEB_BUCKET                 = local.use_domain ? module.frontend[0].bucket_name : ""
+    CLOUDFRONT_DISTRIBUTION_ID = local.use_domain ? module.frontend[0].distribution_id : ""
+    WEB_ECR_REPOSITORY_URL     = local.use_domain ? "" : module.web[0].ecr_repository_url
+    SITE_URL                   = module.api.site_url
     IMAGE_PLATFORM             = var.api_cpu_architecture == "ARM64" ? "linux/arm64" : "linux/amd64"
   }
 }

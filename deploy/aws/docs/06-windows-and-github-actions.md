@@ -50,11 +50,23 @@ If the account already has a GitHub OIDC provider, plan with
 `-var create_github_oidc_provider=false` instead. `bootstrap/terraform.tfstate` is not
 committed (`.gitignore`); keep a copy somewhere safe.
 
+## Environments without a domain (dev, for now)
+
+With `domain_name = ""` an environment has no CloudFront, no ACM certificates and no DNS
+records. The site runs as a container (the repository's `frontend/Dockerfile`, unchanged)
+behind the API's load balancer: `/api/*` goes to the API, everything else to the site, and
+both are reached over **plain HTTP** on the load balancer's own AWS address
+(`terraform output site_url`), which is also what the API gets as `LMS_BASE_URL` and
+`CORS_ORIGINS`. Passwords cross the internet unencrypted on that address: internal testing
+only, never real learners. Setting a domain later switches the environment to HTTPS +
+CloudFront with no other change.
+
 ## D. The dev environment
 
-1. `envs\dev\backend.tf`: replace `REPLACE_WITH_ACCOUNT_ID` with the account id.
-2. `envs\dev\terraform.tfvars`: `domain_name`, `hosted_zone_name`, `create_dns`,
-   `BOOTSTRAP_EMAIL`, `MAIL_FROM`, `alert_email`. `github_repository` is already set.
+1. `envs\dev\backend.tf`: replace `REPLACE_WITH_ACCOUNT_ID` with the account id (done for dev).
+2. `envs\dev\terraform.tfvars`: dev has no domain (`domain_name = ""`), `BOOTSTRAP_EMAIL`
+   is set, `alert_email` is empty (no SNS topic; the alarms still exist).
+   `github_repository` is already set.
 3. Then:
 
 ```powershell
@@ -123,15 +135,19 @@ The workflow file must be on the default branch before it can be run.
 ## H. Publish (every release)
 
 GitHub → Actions → **AWS publish** → Run workflow → environment `dev`, parts `both`.
-It builds the API image (tag = first 7 characters of the commit), pushes it, builds and
-uploads the site, and checks the site answers. Its summary prints the next command.
+It builds the API image (tag = first 7 characters of the commit) and pushes it. The site is
+either uploaded to S3 + CloudFront and checked from outside (with a domain), or built as a
+container image and pushed (without a domain, dev). Its summary prints the next command,
+including `-Parts`.
 
 ## I. Put the API image into service (every API release)
 
 ```powershell
 cd deploy\aws
-.\scripts\windows\roll-api.ps1 -Env dev -Tag <tag from the workflow summary>
+.\scripts\windows\roll-api.ps1 -Env dev -Tag <tag from the workflow summary> -Parts both
 ```
+
+`-Parts api` (default) rolls the API only, `web` the site container only, `both` both.
 
 It shows the Terraform plan, applies only after you type `yes`, waits for ECS, and calls
 `/api/health`. Then commit `envs\dev\image.auto.tfvars`.

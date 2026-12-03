@@ -37,15 +37,28 @@ output "log_group_name" {
 
 output "certificate_validation_records" {
   description = "When create_dns is false: CNAME records to create at your DNS provider for the API certificate."
-  value = [
-    for dvo in aws_acm_certificate.api.domain_validation_options : {
+  value = local.https ? [
+    for dvo in aws_acm_certificate.api[0].domain_validation_options : {
       name  = dvo.resource_record_name
       type  = dvo.resource_record_type
       value = dvo.resource_record_value
     }
-  ]
+  ] : []
 }
 
 output "ecr_repository_arn" {
   value = aws_ecr_repository.api.arn
+}
+
+output "cluster_arn" {
+  value = aws_ecs_cluster.this.arn
+}
+
+output "web_target_group_arn" {
+  value = var.web_enabled ? aws_lb_target_group.web[0].arn : ""
+}
+
+output "site_url" {
+  description = "Where people open the LMS: https://<domain>, or http://<load balancer address> without one."
+  value       = local.site_url
 }

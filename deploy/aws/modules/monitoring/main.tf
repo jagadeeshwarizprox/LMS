@@ -2,20 +2,29 @@
 # a single-instance LMS: the API is down, the API is erroring, the task is out of
 # CPU or memory, the Ollama instance is unreachable.
 
+# The topic and its email subscription exist only when alert_email is set. Without one,
+# every alarm below is still created and still changes state (visible in the CloudWatch
+# console), it just has no action to notify anyone.
+locals {
+  alerts_enabled = var.alert_email != ""
+}
+
 resource "aws_sns_topic" "alerts" {
+  count = local.alerts_enabled ? 1 : 0
+
   name = "${var.name_prefix}-alerts"
 }
 
 resource "aws_sns_topic_subscription" "email" {
-  count = var.alert_email != "" ? 1 : 0
+  count = local.alerts_enabled ? 1 : 0
 
-  topic_arn = aws_sns_topic.alerts.arn
+  topic_arn = aws_sns_topic.alerts[0].arn
   protocol  = "email"
   endpoint  = var.alert_email
 }
 
 locals {
-  actions = [aws_sns_topic.alerts.arn]
+  actions = local.alerts_enabled ? [aws_sns_topic.alerts[0].arn] : []
 }
 
 # No healthy API task behind the load balancer for two minutes
@@ -147,7 +156,9 @@ resource "aws_cloudwatch_metric_alarm" "api_error_lines" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "ollama_down" {
-  count = var.ollama_instance_id != "" ? 1 : 0
+  # decided by a plain setting: the instance id does not exist until apply, so counting on
+  # it made the first plan of an environment with AI fail ("Invalid count argument")
+  count = var.ollama_enabled ? 1 : 0
 
   alarm_name          = "${var.name_prefix}-ollama-unreachable"
   alarm_description   = "The Ollama instance fails its status checks; AI features fall back to rules"

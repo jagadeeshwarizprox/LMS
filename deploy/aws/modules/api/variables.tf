@@ -170,3 +170,9 @@ variable "ecr_force_delete" {
   type        = bool
   default     = false
 }
+
+variable "web_enabled" {
+  description = "Create the target group and routing for the site container (used when there is no domain and no CloudFront)."
+  type        = bool
+  default     = false
+}

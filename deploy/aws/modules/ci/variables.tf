@@ -12,14 +12,18 @@ variable "github_environment" {
   type        = string
 }
 
-variable "ecr_repository_arn" {
-  type = string
+variable "ecr_repository_arns" {
+  description = "The API's repository and, without CloudFront, the site's."
+  type        = list(string)
 }
 
 variable "web_bucket_arn" {
-  type = string
+  description = "Empty when the site runs as a container instead of S3 + CloudFront."
+  type        = string
+  default     = ""
 }
 
 variable "distribution_arn" {
-  type = string
+  type    = string
+  default = ""
 }

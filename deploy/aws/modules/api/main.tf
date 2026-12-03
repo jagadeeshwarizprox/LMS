@@ -58,7 +58,17 @@ resource "aws_security_group" "alb" {
   tags = { Name = "${var.name_prefix}-alb" }
 }
 
+# Two shapes. With a domain: HTTPS with an ACM certificate, port 80 redirects to it, and
+# CloudFront (modules/frontend) serves the site. Without one (dev, for now): plain HTTP on
+# the load balancer's own AWS hostname, /api/* to the API and everything else to the web
+# container (modules/web). No certificate is possible without a domain you own.
+locals {
+  https = var.domain_name != ""
+}
+
 resource "aws_vpc_security_group_ingress_rule" "alb_https" {
+  count = local.https ? 1 : 0
+
   security_group_id = aws_security_group.alb.id
   description       = "HTTPS"
   from_port         = 443
@@ -69,7 +79,7 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https" {
 
 resource "aws_vpc_security_group_ingress_rule" "alb_http" {
   security_group_id = aws_security_group.alb.id
-  description       = "HTTP, redirected to HTTPS"
+  description       = local.https ? "HTTP, redirected to HTTPS" : "HTTP"
   from_port         = 80
   to_port           = 80
   ip_protocol       = "tcp"
@@ -133,8 +143,36 @@ resource "aws_lb_target_group" "api" {
   }
 }
 
+# Only with no domain: the site container behind the same load balancer
+resource "aws_lb_target_group" "web" {
+  count = var.web_enabled ? 1 : 0
+
+  name        = substr("${var.name_prefix}-web", 0, 32)
+  port        = 8080
+  protocol    = "HTTP"
+  target_type = "ip"
+  vpc_id      = var.vpc_id
+
+  deregistration_delay = 15
+
+  health_check {
+    path                = "/"
+    matcher             = "200"
+    interval            = 30
+    timeout             = 5
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 # Regional certificate for the API hostname (the load balancer's own TLS)
 resource "aws_acm_certificate" "api" {
+  count = local.https ? 1 : 0
+
   domain_name       = var.api_domain_name
   validation_method = "DNS"
 
@@ -146,8 +184,8 @@ resource "aws_acm_certificate" "api" {
 }
 
 resource "aws_route53_record" "api_cert_validation" {
-  for_each = var.create_dns ? {
-    for dvo in aws_acm_certificate.api.domain_validation_options : dvo.domain_name => {
+  for_each = var.create_dns && local.https ? {
+    for dvo in aws_acm_certificate.api[0].domain_validation_options : dvo.domain_name => {
       name   = dvo.resource_record_name
       record = dvo.resource_record_value
       type   = dvo.resource_record_type
@@ -163,18 +201,20 @@ resource "aws_route53_record" "api_cert_validation" {
 }
 
 resource "aws_acm_certificate_validation" "api" {
-  count = var.create_dns ? 1 : 0
+  count = var.create_dns && local.https ? 1 : 0
 
-  certificate_arn         = aws_acm_certificate.api.arn
+  certificate_arn         = aws_acm_certificate.api[0].arn
   validation_record_fqdns = [for r in aws_route53_record.api_cert_validation : r.fqdn]
 }
 
 resource "aws_lb_listener" "https" {
+  count = local.https ? 1 : 0
+
   load_balancer_arn = aws_lb.api.arn
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
-  certificate_arn   = var.create_dns ? aws_acm_certificate_validation.api[0].certificate_arn : aws_acm_certificate.api.arn
+  certificate_arn   = var.create_dns ? aws_acm_certificate_validation.api[0].certificate_arn : aws_acm_certificate.api[0].arn
 
   default_action {
     type             = "forward"
@@ -187,19 +227,43 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
 
+  # with a domain: redirect to HTTPS. Without: serve, the site by default
   default_action {
-    type = "redirect"
+    type             = local.https ? "redirect" : "forward"
+    target_group_arn = local.https ? null : (var.web_enabled ? aws_lb_target_group.web[0].arn : aws_lb_target_group.api.arn)
 
-    redirect {
-      port        = "443"
-      protocol    = "HTTPS"
-      status_code = "HTTP_301"
+    dynamic "redirect" {
+      for_each = local.https ? [1] : []
+      content {
+        port        = "443"
+        protocol    = "HTTPS"
+        status_code = "HTTP_301"
+      }
+    }
+  }
+}
+
+# Without a domain, the API's paths go to the API and the rest falls to the site
+resource "aws_lb_listener_rule" "api_paths" {
+  count = !local.https && var.web_enabled ? 1 : 0
+
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 10
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api.arn
+  }
+
+  condition {
+    path_pattern {
+      values = ["/api/*"]
     }
   }
 }
 
 resource "aws_route53_record" "api" {
-  count = var.create_dns ? 1 : 0
+  count = var.create_dns && local.https ? 1 : 0
 
   zone_id = var.hosted_zone_id
   name    = var.api_domain_name
@@ -235,6 +299,9 @@ resource "aws_ecs_cluster_capacity_providers" "this" {
 locals {
   image = "${aws_ecr_repository.api.repository_url}:${var.image_tag}"
 
+  # where people open the LMS: the domain, or the load balancer's own address
+  site_url = local.https ? "https://${var.domain_name}" : "http://${aws_lb.api.dns_name}"
+
   # Plain settings. Secrets are below, never here.
   environment = merge(
     {
@@ -244,8 +311,8 @@ locals {
       JAVA_OPTS               = var.java_opts
       TOMCAT_MAX_THREADS      = tostring(var.tomcat_max_threads)
       TOMCAT_ACCEPT_COUNT     = "200"
-      LMS_BASE_URL            = "https://${var.domain_name}"
-      CORS_ORIGINS            = "https://${var.domain_name}"
+      LMS_BASE_URL            = local.site_url
+      CORS_ORIGINS            = local.site_url
       AI_ENABLED              = var.ollama_url != "" ? "true" : "false"
       OLLAMA_URL              = var.ollama_url != "" ? var.ollama_url : "http://localhost:11434"
       OLLAMA_MODEL            = var.ollama_model
@@ -377,5 +444,5 @@ resource "aws_ecs_service" "api" {
     container_port   = 8080
   }
 
-  depends_on = [aws_lb_listener.https, aws_ecs_cluster_capacity_providers.this]
+  depends_on = [aws_lb_listener.https, aws_lb_listener.http, aws_ecs_cluster_capacity_providers.this]
 }

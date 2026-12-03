@@ -47,9 +47,13 @@ jobs:
       - name: Check the environment is set up
         run: |
           missing=""
-          for v in AWS_ROLE_ARN AWS_REGION ECR_REPOSITORY_URL WEB_BUCKET CLOUDFRONT_DISTRIBUTION_ID SITE_URL; do
+          for v in AWS_ROLE_ARN AWS_REGION ECR_REPOSITORY_URL SITE_URL; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
+          # the site is either S3 + CloudFront (with a domain) or a container image (without)
+          if [ -z "$WEB_ECR_REPOSITORY_URL" ] && { [ -z "$WEB_BUCKET" ] || [ -z "$CLOUDFRONT_DISTRIBUTION_ID" ]; }; then
+            missing="$missing WEB_ECR_REPOSITORY_URL-or-WEB_BUCKET+CLOUDFRONT_DISTRIBUTION_ID"
+          fi
           if [ -n "$missing" ]; then
             echo "::error::GitHub environment '${{ inputs.environment }}' is missing:$missing (copy them from terraform output github_environment_variables)"
             exit 1
@@ -59,6 +63,7 @@ jobs:
           ECR_REPOSITORY_URL: ${{ vars.ECR_REPOSITORY_URL }}
           WEB_BUCKET: ${{ vars.WEB_BUCKET }}
           CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+          WEB_ECR_REPOSITORY_URL: ${{ vars.WEB_ECR_REPOSITORY_URL }}
           SITE_URL: ${{ vars.SITE_URL }}
 
       - uses: actions/checkout@v4
@@ -74,11 +79,11 @@ jobs:
 
       # ---------------------------------------------------------------- API image
       - name: Log in to ECR
-        if: inputs.parts != 'frontend'
+        if: inputs.parts != 'frontend' || vars.WEB_ECR_REPOSITORY_URL != ''
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Set up Docker Buildx
-        if: inputs.parts != 'frontend'
+        if: inputs.parts != 'frontend' || vars.WEB_ECR_REPOSITORY_URL != ''
         uses: docker/setup-buildx-action@v3
 
       - name: Build and push the API image (backend/Dockerfile, unchanged)
@@ -93,16 +98,30 @@ jobs:
           cache-to: type=gha,mode=max,scope=api
           provenance: false
 
-      # ---------------------------------------------------------------- frontend
+      # ---------------------------------------------------------------- frontend as a container (no domain)
+      - name: Build and push the site image (frontend/Dockerfile, unchanged)
+        if: inputs.parts != 'api' && vars.WEB_ECR_REPOSITORY_URL != ''
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          platforms: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
+          push: true
+          build-args: VITE_API_BASE=/api
+          tags: ${{ vars.WEB_ECR_REPOSITORY_URL }}:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+          provenance: false
+
+      # ---------------------------------------------------------------- frontend on S3 + CloudFront (with a domain)
       - uses: actions/setup-node@v4
-        if: inputs.parts != 'api'
+        if: inputs.parts != 'api' && vars.WEB_ECR_REPOSITORY_URL == ''
         with:
           node-version: "20"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Build the frontend
-        if: inputs.parts != 'api'
+        if: inputs.parts != 'api' && vars.WEB_ECR_REPOSITORY_URL == ''
         working-directory: frontend
         env:
           VITE_API_BASE: /api
@@ -112,7 +131,7 @@ jobs:
           test -f dist/index.html
 
       - name: Upload to S3 and refresh CloudFront
-        if: inputs.parts != 'api'
+        if: inputs.parts != 'api' && vars.WEB_ECR_REPOSITORY_URL == ''
         env:
           BUCKET: ${{ vars.WEB_BUCKET }}
           DIST_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
@@ -132,6 +151,9 @@ jobs:
 
       # ---------------------------------------------------------------- checks
       - name: Smoke test from outside
+        # S3 + CloudFront only: there the site is live as soon as it is uploaded. A container
+        # image is not live until roll-api.ps1 runs, and that script does its own checks.
+        if: vars.WEB_ECR_REPOSITORY_URL == ''
         env:
           SITE: ${{ vars.SITE_URL }}
         run: |
@@ -148,15 +170,17 @@ jobs:
           [ "$fail" -eq 0 ]
 
       - name: Next step
-        if: inputs.parts != 'frontend'
+        if: inputs.parts != 'frontend' || vars.WEB_ECR_REPOSITORY_URL != ''
+        env:
+          PARTS: ${{ vars.WEB_ECR_REPOSITORY_URL != '' && (inputs.parts == 'both' && 'both' || inputs.parts == 'frontend' && 'web' || 'api') || 'api' }}
         run: |
           {
-            echo "### API image pushed: \`${{ steps.tag.outputs.tag }}\`"
+            echo "### Image(s) pushed: \`${{ steps.tag.outputs.tag }}\`"
             echo
-            echo "It is NOT running yet. On the admin machine, in PowerShell:"
+            echo "NOT running yet. On the admin machine, in PowerShell:"
             echo
             echo '```powershell'
             echo "cd deploy\aws"
-            echo ".\scripts\windows\roll-api.ps1 -Env ${{ inputs.environment }} -Tag ${{ steps.tag.outputs.tag }}"
+            echo ".\scripts\windows\roll-api.ps1 -Env ${{ inputs.environment }} -Tag ${{ steps.tag.outputs.tag }} -Parts $PARTS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

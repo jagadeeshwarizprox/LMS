@@ -5,10 +5,11 @@ project     = "zacademy"
 environment = "dev"
 region      = "ap-south-1"
 
-# ---- domain (replace with yours; every environment needs its own hostname)
-domain_name      = "dev.lms.example.com"
-create_dns       = true
-hosted_zone_name = "example.com"
+# ---- no domain for dev: no CloudFront, no certificates, no DNS records.
+# The LMS answers over plain HTTP on the load balancer's own AWS address
+# (terraform output site_url), which also becomes LMS_BASE_URL and CORS_ORIGINS.
+domain_name = ""
+create_dns  = false
 
 # ---- network
 enable_nat_gateway = false
@@ -25,7 +26,7 @@ log_retention_days                     = 7
 
 # plain settings from .env.example; secrets go through scripts/set-secrets.sh
 app_environment = {
-  BOOTSTRAP_EMAIL     = "superadmin@example.com"
+  BOOTSTRAP_EMAIL     = "john@gmail.com"
   BOOTSTRAP_NAME      = "Super admin"
   MAIL_ENABLED        = "false"
   MAIL_FROM           = "no-reply@example.com"

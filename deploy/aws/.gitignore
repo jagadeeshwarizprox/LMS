@@ -1,6 +1,7 @@
 # Terraform working files. Plans and state can hold sensitive values: never commit them.
 .terraform/
 *.tfplan
+*.tfpl
 *.tfstate
 *.tfstate.*
 crash.log

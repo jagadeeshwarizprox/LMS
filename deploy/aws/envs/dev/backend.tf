@@ -3,7 +3,7 @@
 # share state and cannot touch each other's resources.
 terraform {
   backend "s3" {
-    bucket         = "zacademy-tfstate-REPLACE_WITH_ACCOUNT_ID"
+    bucket         = "zacademy-tfstate-257719178759"
     key            = "lms/dev/terraform.tfstate"
     region         = "ap-south-1"
     dynamodb_table = "zacademy-tfstate-lock"

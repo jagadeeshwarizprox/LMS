@@ -44,3 +44,9 @@ variable "monthly_budget_usd" {
   type        = number
   default     = 0
 }
+
+variable "ollama_enabled" {
+  description = "Whether the Ollama instance exists (ai_enabled); decides the alarm's count."
+  type        = bool
+  default     = false
+}

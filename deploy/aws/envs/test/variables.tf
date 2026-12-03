@@ -22,8 +22,9 @@ variable "region" {
 
 # ---------------------------------------------------------------- domain
 variable "domain_name" {
-  description = "Public hostname of the LMS for this environment, e.g. dev.lms.example.com."
+  description = "Public site hostname, e.g. lms.example.com. Empty = no domain: no CloudFront, certificates or DNS; the LMS answers on the load balancer's own AWS address over HTTP."
   type        = string
+  default     = ""
 }
 
 variable "api_domain_name" {
@@ -200,4 +201,16 @@ variable "github_repository" {
   description = "owner/name of the GitHub repository allowed to publish this environment; empty = no CI role."
   type        = string
   default     = ""
+}
+
+variable "web_image_tag" {
+  description = "Site image tag when the site runs as a container (no domain); written to image.auto.tfvars by roll-api.ps1."
+  type        = string
+  default     = "latest"
+}
+
+variable "web_desired_count" {
+  description = "0 until the first site image is pushed."
+  type        = number
+  default     = 0
 }
