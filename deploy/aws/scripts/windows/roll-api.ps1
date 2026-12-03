@@ -109,7 +109,7 @@ Write-Lf $autoVars ($body + "`n")
 $applied = $false
 try {
     Write-Host "== terraform plan (nothing changes yet)"
-    & terraform "-chdir=$envDir" plan -input=false -out=roll.tfplan
+    & terraform "-chdir=$envDir" plan -input=false '-out=roll.tfplan'
     if ($LASTEXITCODE -ne 0) { throw 'terraform plan failed (see above).' }
 
     Write-Host ''
