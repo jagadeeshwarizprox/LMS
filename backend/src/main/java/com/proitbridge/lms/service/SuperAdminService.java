@@ -251,7 +251,7 @@ public class SuperAdminService {
             if (email == null || email.isBlank()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An email is needed.");
             }
-            email = email.trim().toLowerCase();
+            email = Validate.email(email, "Email");
             if (!email.equalsIgnoreCase(u.getEmail()) && users.existsByEmailIgnoreCase(email)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "That email already has an account.");
             }
@@ -266,7 +266,17 @@ public class SuperAdminService {
                 u.setLoginId(login.trim().toLowerCase());
             }
         }
-        if (body.containsKey("phone")) u.setPhone(Validate.phone(str(body.get("phone")), "Phone number"));
+        if (body.containsKey("phone")) {
+            String phone = Validate.phone(str(body.get("phone")), str(body.get("phoneCountry")), "Mobile number");
+            /* the same rule as enrolment: a learner's mobile number is theirs alone */
+            if (phone != null && u.getRole() == User.Role.LEARNER
+                    && users.findByPhone(phone).stream().anyMatch(o -> o.getRole() == User.Role.LEARNER
+                            && !o.getId().equals(u.getId()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Mobile number " + phone + " already belongs to another learner. Each learner needs their own mobile number.");
+            }
+            u.setPhone(phone);
+        }
         if (body.containsKey("whatsapp")) u.setWhatsapp(Validate.phone(str(body.get("whatsapp")), "WhatsApp number"));
         if (body.containsKey("altPhone")) u.setAltPhone(Validate.phone(str(body.get("altPhone")), "Alternate number"));
         if (body.containsKey("reportsToId")) {

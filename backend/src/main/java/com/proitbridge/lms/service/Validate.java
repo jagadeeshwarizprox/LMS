@@ -24,21 +24,88 @@ public final class Validate {
     private Validate() {}
 
     /**
+     * The country codes a mobile number may have, and what a number looks like in each.
+     *
+     * Only India for now. A country is one entry here (and the same entry in
+     * validators.js): its code, how many national digits, and which first digits a mobile
+     * starts with. Indian numbers are stored as the ten national digits, as they always
+     * have been, so every number already on file still matches.
+     */
+    private record CountryRule(String code, int digits, String firstDigits, String name) {}
+
+    private static final java.util.Map<String, CountryRule> COUNTRIES = java.util.Map.of(
+            "91", new CountryRule("91", 10, "6789", "India"));
+
+    public static final String DEFAULT_COUNTRY_CODE = "91";
+
+    /** "+91", "91", " +91 " or null (meaning +91) to the bare code; refused if unsupported. */
+    public static String countryCode(String raw, String field) {
+        String code = raw == null || raw.isBlank() ? DEFAULT_COUNTRY_CODE : raw.replaceAll("[^0-9]", "");
+        if (!COUNTRIES.containsKey(code)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    field + ": only +" + String.join(", +", COUNTRIES.keySet()) + " numbers are accepted for now.");
+        }
+        return code;
+    }
+
+    /**
      * Indian mobile numbers, with or without the country code, and tolerant of the
      * spaces, dashes and brackets people paste in from a contact card. Ten digits
      * starting six through nine is the whole rule; anything shorter is a landline
      * fragment and anything longer is two numbers in one box.
      */
     public static String phone(String raw, String field) {
+        return phone(raw, DEFAULT_COUNTRY_CODE, field);
+    }
+
+    /**
+     * A mobile number checked against the rule for its country code.
+     *
+     * A number typed with a different country prefix ("+44 …") is refused by name rather
+     * than read as a strange local number. Returns the stored form (national digits).
+     */
+    public static String phone(String raw, String countryCodeRaw, String field) {
         if (raw == null || raw.isBlank()) return null;
-        String digits = raw.replaceAll("[^0-9]", "");
-        if (digits.startsWith("91") && digits.length() == 12) digits = digits.substring(2);
-        if (digits.startsWith("0") && digits.length() == 11) digits = digits.substring(1);
-        if (digits.length() != 10 || digits.charAt(0) < '6') {
+        CountryRule rule = COUNTRIES.get(countryCode(countryCodeRaw, field));
+        String trimmed = raw.trim();
+        String digits = trimmed.replaceAll("[^0-9]", "");
+        if (trimmed.startsWith("+") && !digits.startsWith(rule.code())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    field + " should be a ten digit mobile number, with or without +91.");
+                    field + ": only +" + String.join(", +", COUNTRIES.keySet()) + " numbers are accepted for now.");
+        }
+        if (digits.startsWith(rule.code()) && digits.length() == rule.code().length() + rule.digits()) {
+            digits = digits.substring(rule.code().length());
+        }
+        if (digits.startsWith("0") && digits.length() == rule.digits() + 1) digits = digits.substring(1);
+        if (digits.length() != rule.digits() || rule.firstDigits().indexOf(digits.charAt(0)) < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    field + " should be a " + rule.digits() + " digit " + rule.name()
+                    + " mobile number starting with " + String.join(", ", rule.firstDigits().split(""))
+                    + ", with or without +" + rule.code() + ".");
         }
         return digits;
+    }
+
+    /*
+     * One address: a local part, an @, and a domain with at least one dot and a final
+     * label of two or more letters. Deliberately plain rather than the full RFC grammar:
+     * it refuses what people actually get wrong (a missing @, a space, "gmail,com", a
+     * trailing dot) and accepts every address a mail provider really issues.
+     */
+    private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile(
+            "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+            + "@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*"
+            + "\\.[A-Za-z]{2,}$");
+
+    /** A valid email, trimmed and lower cased (how every account email is stored), or null when blank. */
+    public static String email(String raw, String field) {
+        if (raw == null || raw.isBlank()) return null;
+        String value = raw.trim();
+        if (value.length() > 254 || !EMAIL.matcher(value).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    field + " is not a valid email address. It needs a name, an @ and a domain, with no spaces.");
+        }
+        return value.toLowerCase(Locale.ROOT);
     }
 
     /**

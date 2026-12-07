@@ -24,6 +24,8 @@ public interface UserRepository extends MongoRepository<User, String> {
      * IgnoreCase form only for the handful of staff rows written before that rule.
      */
     Optional<User> findByEmail(String email);
+    /* who already holds a mobile number, off the phone index */
+    List<User> findByPhone(String phone);
     Optional<User> findByLoginId(String loginId);
 
     /* staff by role, off the role_active index */

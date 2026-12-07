@@ -27,7 +27,9 @@ public class User {
     /* the other way in: derived from the name, because it is what gets read out loud */
     @Indexed(unique = true, sparse = true) private String loginId;
     private String fullName;
-    private String phone;
+    /* not unique: staff may share an office line, and older learner rows may repeat. The
+       "one learner per mobile" rule is checked in ProvisioningService off this index */
+    @Indexed(sparse = true) private String phone;
     private String altPhone;
     private String whatsapp;
     private Role role;

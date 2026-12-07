@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -137,6 +138,9 @@ public class LearnerService {
         m.put("id", l.getId());
         m.put("name", u.getFullName());
         m.put("email", u.getEmail());
+        /* the information form fills these from the record rather than asking again */
+        m.put("phone", u.getPhone());
+        m.put("whatsapp", u.getWhatsapp());
         m.put("trackType", l.getTrackType());
         m.put("bundle", l.getBundleId() == null ? null :
                 bundles.findById(l.getBundleId()).map(Bundle::getName).orElse(null));
@@ -421,20 +425,79 @@ public class LearnerService {
          * blank after trimming. A read only field is filled from the record, so it is
          * never the learner's to supply here.
          */
-        if (payload == null) payload = Map.of();
+        payload = payload == null ? new LinkedHashMap<>() : new LinkedHashMap<>(payload);
         Object typeGiven = payload.get("profileType");
         String profileType = typeGiven != null && !String.valueOf(typeGiven).isBlank()
                 ? String.valueOf(typeGiven) : f.getProfileType();
-        List<String> missing = new ArrayList<>();
+
+        /*
+         * Contact details come from the learner's record, not from the form.
+         *
+         * Email and contact number are whatever the record says, whatever was sent. The
+         * WhatsApp number is the record's when it has one; when it does not, the learner
+         * gives it here, it is checked like any mobile number, and it is written to the
+         * record so mentors and reminders reach them on it.
+         */
+        User me = users.findById(userId).orElseThrow();
+        String recordWhatsapp = null;
         for (FormField field : formFields.findBySectionKeyOrderByPositionAsc(section)) {
-            if (!field.isActive() || !field.isRequired() || field.isReadOnly()) continue;
+            switch (field.getKey()) {
+                case "email" -> payload.put("email", me.getEmail());
+                case "phone" -> payload.put("phone", me.getPhone() == null ? "" : me.getPhone());
+                case "whatsapp" -> {
+                    if (me.getWhatsapp() != null && !me.getWhatsapp().isBlank()) {
+                        payload.put("whatsapp", me.getWhatsapp());
+                    } else {
+                        recordWhatsapp = Validate.phone(stringOf(payload.get("whatsapp")), "WhatsApp number");
+                        payload.put("whatsapp", recordWhatsapp == null ? "" : recordWhatsapp);
+                    }
+                }
+                default -> { }
+            }
+        }
+
+        List<String> missing = new ArrayList<>();
+        boolean anythingAsked = false;
+        boolean anythingGiven = false;
+        for (FormField field : formFields.findBySectionKeyOrderByPositionAsc(section)) {
+            if (!field.isActive()) continue;
             List<String> when = field.getShowWhen();
             if (when != null && !when.isEmpty() && (profileType == null || !when.contains(profileType))) continue;
-            if (blankAnswer(payload.get(field.getKey()))) missing.add(field.getLabel());
+            boolean fromRecord = field.isReadOnly() || RECORD_KEYS.contains(field.getKey());
+            Object answer = payload.get(field.getKey());
+            if (!fromRecord) {
+                anythingAsked = true;
+                if (!blankAnswer(answer) && !"no".equals(String.valueOf(answer))) anythingGiven = true;
+            }
+            checkAnswer(field, answer);
+            if (field.isRequired() && !field.isReadOnly() && blankAnswer(answer)) missing.add(field.getLabel());
+        }
+        /* the skills grid is not a configured question; any rating counts as an answer */
+        for (Map.Entry<String, Object> e : payload.entrySet()) {
+            if (e.getKey().startsWith("skill_")) {
+                anythingAsked = true;
+                if (!blankAnswer(e.getValue())) anythingGiven = true;
+            }
+        }
+        /*
+         * A section with nothing in it is not saved.
+         *
+         * No question was required, so pressing Save on an untouched section marked it
+         * done and, once every section had been pressed, cleared the onboarding gate with
+         * an empty form. A section that asks the learner anything now needs at least one
+         * answer, as well as every answer marked required.
+         */
+        if (anythingAsked && !anythingGiven) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Nothing was entered in this section. Fill it in before saving.");
         }
         if (!missing.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Still needed: " + String.join(", ", missing.subList(0, Math.min(3, missing.size()))));
+        }
+        if (recordWhatsapp != null) {
+            me.setWhatsapp(recordWhatsapp);
+            users.save(me);
         }
         f.getSections().put(section, payload);
         f.getCompletedSections().add(section);
@@ -462,6 +525,65 @@ public class LearnerService {
      * check, so the server never refuses what the page let through: a list is empty when
      * it has nothing in it, and anything else when it prints as blank.
      */
+    /** Questions answered from the learner's record rather than by the learner. */
+    private static final Set<String> RECORD_KEYS = Set.of("email", "phone", "whatsapp");
+
+    /** The first and last year a YEAR question offers; the form draws the same range. */
+    public static final int YEAR_FIRST = 1990;
+    public static int yearLast() { return LocalDate.now().getYear() + 4; }
+
+    private static String stringOf(Object v) {
+        return v == null ? null : String.valueOf(v);
+    }
+
+    /**
+     * An answer has to be the kind of thing its question asks for.
+     *
+     * The dropdowns only offer valid values, but a check that lives in the browser is a
+     * hint: a stale page or a direct request could still store "Hindi" after the language
+     * list became English and Tamil, or a phone number with letters in it.
+     */
+    private static void checkAnswer(FormField field, Object answer) {
+        if (blankAnswer(answer)) return;
+        String value = String.valueOf(answer).trim();
+        String label = field.getLabel();
+        switch (field.getType() == null ? "TEXT" : field.getType()) {
+            case "PHONE" -> Validate.phone(value, label);
+            case "EMAIL" -> Validate.email(value, label);
+            case "CHOICE" -> {
+                List<String> options = field.getOptions();
+                if (options != null && !options.isEmpty() && !options.contains(value)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            label + ": choose one of the options listed.");
+                }
+            }
+            case "MULTI_CHOICE" -> {
+                List<String> options = field.getOptions();
+                if (options != null && !options.isEmpty()) {
+                    for (String part : value.split("\\|")) {
+                        if (!part.isBlank() && !options.contains(part)) {
+                            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                                    label + ": choose from the options listed.");
+                        }
+                    }
+                }
+            }
+            case "YEAR" -> {
+                int year;
+                try {
+                    year = Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                    year = -1;
+                }
+                if (year < YEAR_FIRST || year > yearLast()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            label + ": choose a year between " + YEAR_FIRST + " and " + yearLast() + ".");
+                }
+            }
+            default -> { }
+        }
+    }
+
     private static boolean blankAnswer(Object v) {
         if (v == null) return true;
         if (v instanceof Collection<?> c) {

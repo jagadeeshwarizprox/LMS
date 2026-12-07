@@ -4554,6 +4554,8 @@ body.dark .sheet-tabs button.on { background: var(--surface); border-bottom-colo
   cursor: pointer;
 }
 .chip-pick.is-on { background: var(--navy-800); border-color: var(--navy-800); color: #fff; }
+/* a choose-several question the learner skipped, after a refused save */
+.chips-pick.is-invalid-group { outline: 1px solid var(--stop); outline-offset: 4px; border-radius: 8px; }
 
 .req { color: var(--stop); }
 

@@ -31,16 +31,16 @@ public class FormFieldSeeder {
         {"basic", "email", "Email (from your record)", "EMAIL", "", ""},
         {"basic", "phone", "Contact number", "PHONE", "", ""},
         {"basic", "altPhone", "Alternate number", "PHONE", "", ""},
-        {"basic", "whatsapp", "WhatsApp number, if different", "PHONE", "", ""},
+        {"basic", "whatsapp", "WhatsApp number", "PHONE", "", ""},
         {"basic", "city", "City", "TEXT", "", ""},
         {"basic", "state", "State", "TEXT", "", ""},
         {"basic", "language", "Preferred language of instruction", "CHOICE",
-         "English|Hindi|Telugu|Tamil|Kannada|Malayalam", ""},
+         IntakeFieldsMigration.LANGUAGES, ""},
 
-        {"education", "qualification", "Highest qualification", "TEXT", "", ""},
+        {"education", "qualification", "Highest qualification", "CHOICE", IntakeFieldsMigration.QUALIFICATIONS, ""},
         {"education", "specialisation", "Specialisation", "TEXT", "", ""},
         {"education", "college", "College or university", "TEXT", "", ""},
-        {"education", "gradYear", "Year of graduation", "TEXT", "", ""},
+        {"education", "gradYear", "Year of graduation", "YEAR", "", ""},
         {"education", "score", "Aggregate percentage or CGPA", "TEXT", "", ""},
         {"education", "studyStatus", "Current status", "CHOICE", "Still studying|Passed out", ""},
         {"education", "background", "Academic background", "CHOICE", "IT|Non IT", ""},
@@ -138,8 +138,10 @@ public class FormFieldSeeder {
                 f.setType(d[3]);
                 if (!d[4].isBlank()) f.setOptions(List.of(d[4].split("\\|")));
                 if (!d[5].isBlank()) f.setShowWhen(List.of(d[5].split("\\|")));
-                /* the email is the record's, shown filled in and not editable here */
-                f.setReadOnly("email".equals(d[1]));
+                /* email and contact number are the record's, shown filled in and not
+                   editable here; the same rules IntakeFieldsMigration gives older databases */
+                f.setReadOnly(IntakeFieldsMigration.READ_ONLY.contains(d[0] + "/" + d[1]));
+                f.setRequired(IntakeFieldsMigration.REQUIRED.contains(d[0] + "/" + d[1]));
                 f.setPosition(i++);
                 fields.save(f);
             }

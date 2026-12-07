@@ -309,8 +309,12 @@ public class AdminService {
          * group link, the reminder when they have not signed in, the nudge from their
          * mentor. An account with no number is one nobody can reach.
          */
-        String phone = Validate.phone(body.get("phone"), "Phone number");
-        String whatsapp = Validate.phone(body.get("whatsapp"), "WhatsApp number");
+        /* the form sends the country code beside each number (only +91 for now) */
+        String phone = Validate.phone(body.get("phone"), body.get("phoneCountry"), "Mobile number");
+        String whatsapp = Validate.phone(body.get("whatsapp"), body.get("whatsappCountry"), "WhatsApp number");
+        if (Validate.email(body.get("email"), "Email") == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the learner's email.");
+        }
         if (phone == null && whatsapp == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Give a phone or a WhatsApp number. Credentials and everything after "

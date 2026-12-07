@@ -95,6 +95,7 @@ export default function FormSections() {
             { value: 'NUMBER', label: 'Number' },
             { value: 'DATE', label: 'Date' },
             { value: 'MONTH', label: 'Month' },
+            { value: 'YEAR', label: 'Year (dropdown)' },
             { value: 'EMAIL', label: 'Email' },
             { value: 'PHONE', label: 'Phone' },
             { value: 'LINK', label: 'Link' },

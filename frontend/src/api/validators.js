@@ -12,15 +12,48 @@
  * a button, rather than after a round trip.
  */
 
-/** Ten digits starting six through nine, with or without +91, however it was pasted. */
-export function phoneError(raw) {
+/*
+ * The country codes a mobile number may have, and what a number looks like in each. Only
+ * India for now. Same table as Validate.java on the server: adding a country means adding
+ * it in both places.
+ */
+export const COUNTRY_CODES = [
+  { code: '+91', digits: 10, firstDigits: '6789', label: 'India (+91)' }
+]
+export const DEFAULT_COUNTRY_CODE = '+91'
+
+/**
+ * A mobile number checked against the rule for its country code (India: ten digits
+ * starting six through nine), with or without the code, however it was pasted.
+ */
+export function phoneError(raw, countryCode = DEFAULT_COUNTRY_CODE) {
   if (!raw || !String(raw).trim()) return null
-  let digits = String(raw).replace(/[^0-9]/g, '')
-  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2)
-  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1)
-  if (digits.length !== 10 || digits[0] < '6') {
-    return 'Ten digit mobile number, with or without +91.'
+  const rule = COUNTRY_CODES.find((c) => c.code === countryCode)
+  if (!rule) return `Only ${COUNTRY_CODES.map((c) => c.code).join(', ')} numbers are accepted for now.`
+  const code = rule.code.slice(1)
+  const trimmed = String(raw).trim()
+  let digits = trimmed.replace(/[^0-9]/g, '')
+  if (trimmed.startsWith('+') && !digits.startsWith(code)) {
+    return `Only ${COUNTRY_CODES.map((c) => c.code).join(', ')} numbers are accepted for now.`
   }
+  if (digits.length === code.length + rule.digits && digits.startsWith(code)) digits = digits.slice(code.length)
+  if (digits.length === rule.digits + 1 && digits.startsWith('0')) digits = digits.slice(1)
+  if (digits.length !== rule.digits || !rule.firstDigits.includes(digits[0])) {
+    return `${rule.digits} digit mobile number starting with ${rule.firstDigits.split('').join(', ')}.`
+  }
+  return null
+}
+
+/*
+ * One address: a local part, an @, and a domain with a dot and a final label of two or
+ * more letters. The same pattern as Validate.email on the server.
+ */
+const EMAIL_RE = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/
+
+export function emailError(raw) {
+  if (!raw || !String(raw).trim()) return null
+  const value = String(raw).trim()
+  if (value.length > 254 || !EMAIL_RE.test(value)) return 'Not a valid email address. It needs a name, an @ and a domain, with no spaces.'
   return null
 }
 

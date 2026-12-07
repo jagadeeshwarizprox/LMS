@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
-import { phoneError } from '../../api/validators'
+import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE, emailError, phoneError } from '../../api/validators'
+
+/* a fresh enrol form; a function so the date is today's each time it is opened */
+const emptyEnrol = () => ({
+  fullName: '', email: '', phone: '', whatsapp: '',
+  phoneCountry: DEFAULT_COUNTRY_CODE, whatsappCountry: DEFAULT_COUNTRY_CODE,
+  bundleId: '', trackType: 'PREMIUM', batchId: '', mentorId: '',
+  joinedOn: new Date().toISOString().slice(0, 10)
+})
 import { useToast } from '../../context/ToastContext'
 import { useDialog } from '../../components/Dialog'
 import { useAuth } from '../../context/AuthContext'
@@ -24,7 +32,7 @@ export default function Register() {
      their learners instead of leaving you to scan the whole register by eye */
   const [params, setParams] = useSearchParams()
   const mentorFilter = params.get('mentorId') || ''
-  const [enrol, setEnrol] = useState({ fullName: '', email: '', phone: '', whatsapp: '', bundleId: '', trackType: 'PREMIUM', batchId: '', mentorId: '', joinedOn: new Date().toISOString().slice(0, 10) })
+  const [enrol, setEnrol] = useState(emptyEnrol)
   const [showEnrol, setShowEnrol] = useState(false)
   const [courses, setCourses] = useState([])
   const [batches, setBatches] = useState([])
@@ -227,7 +235,7 @@ export default function Register() {
       const r = await api.post('/admin/enrol', enrol)
       if (r.password) setIssued({ name: enrol.fullName, ...r })
       else toast.push(`${r.status}: ${r.detail}`)
-      setEnrol({ fullName: '', email: '', phone: '', whatsapp: '', bundleId: '', trackType: 'PREMIUM', batchId: '', mentorId: '', joinedOn: new Date().toISOString().slice(0, 10) })
+      setEnrol(emptyEnrol())
       setShowEnrol(false)
       await load()
     } catch (e) { toast.push(e.message, 'bad') }
@@ -247,12 +255,13 @@ export default function Register() {
    * A number is required because credentials go out by mail and every follow up after
    * that happens on WhatsApp. An account with neither is one nobody can reach.
    */
-  const enrolPhoneProblem = phoneError(enrol.phone)
-  const enrolWhatsappProblem = phoneError(enrol.whatsapp)
+  const enrolEmailProblem = emailError(enrol.email)
+  const enrolPhoneProblem = phoneError(enrol.phone, enrol.phoneCountry)
+  const enrolWhatsappProblem = phoneError(enrol.whatsapp, enrol.whatsappCountry)
   const noContact = !enrol.phone.trim() && !enrol.whatsapp.trim()
   const noBatch = enrol.trackType === 'BATCH' && !enrol.batchId
   const enrolReady = enrol.email && enrol.fullName && enrol.bundleId
-    && !noBatch && !noContact && !enrolPhoneProblem && !enrolWhatsappProblem
+    && !noBatch && !noContact && !enrolEmailProblem && !enrolPhoneProblem && !enrolWhatsappProblem
 
   return (
     <Page
@@ -338,23 +347,40 @@ export default function Register() {
             </div>
             <div className="col-md-4">
               <label className="form-label" htmlFor="en-email">Email</label>
-              <input id="en-email" className="form-control" type="email" value={enrol.email}
+              <input id="en-email"
+                className={`form-control ${enrolEmailProblem ? 'is-invalid' : ''}`}
+                type="email" value={enrol.email}
                 onChange={set('email')} placeholder="priya@example.com" />
+              {enrolEmailProblem && <div className="invalid-feedback">{enrolEmailProblem}</div>}
             </div>
-            <div className="col-md-2">
-              <label className="form-label" htmlFor="en-phone">Phone</label>
-              <input id="en-phone"
-                className={`form-control ${enrolPhoneProblem ? 'is-invalid' : ''}`}
-                inputMode="tel" value={enrol.phone} onChange={set('phone')} />
-              {enrolPhoneProblem && <div className="invalid-feedback">{enrolPhoneProblem}</div>}
+            <div className="col-md-4">
+              <label className="form-label" htmlFor="en-phone">Mobile number</label>
+              {/* only +91 is offered for now; the list and the rule per code live in validators.js */}
+              <div className={`input-group ${enrolPhoneProblem ? 'has-validation' : ''}`}>
+                <select className="form-select" style={{ maxWidth: 110 }} aria-label="Mobile country code"
+                  value={enrol.phoneCountry} onChange={set('phoneCountry')}>
+                  {COUNTRY_CODES.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
+                </select>
+                <input id="en-phone"
+                  className={`form-control ${enrolPhoneProblem ? 'is-invalid' : ''}`}
+                  inputMode="tel" value={enrol.phone} onChange={set('phone')} placeholder="98765 43210" />
+                {enrolPhoneProblem && <div className="invalid-feedback">{enrolPhoneProblem}</div>}
+              </div>
+              <div className="small muted mt-1">Each learner needs their own mobile number.</div>
             </div>
-            <div className="col-md-2">
+            <div className="col-md-4">
               <label className="form-label" htmlFor="en-wa">WhatsApp</label>
-              <input id="en-wa"
-                className={`form-control ${enrolWhatsappProblem ? 'is-invalid' : ''}`}
-                inputMode="tel" value={enrol.whatsapp}
-                onChange={set('whatsapp')} placeholder="If different" />
-              {enrolWhatsappProblem && <div className="invalid-feedback">{enrolWhatsappProblem}</div>}
+              <div className={`input-group ${enrolWhatsappProblem ? 'has-validation' : ''}`}>
+                <select className="form-select" style={{ maxWidth: 110 }} aria-label="WhatsApp country code"
+                  value={enrol.whatsappCountry} onChange={set('whatsappCountry')}>
+                  {COUNTRY_CODES.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
+                </select>
+                <input id="en-wa"
+                  className={`form-control ${enrolWhatsappProblem ? 'is-invalid' : ''}`}
+                  inputMode="tel" value={enrol.whatsapp}
+                  onChange={set('whatsapp')} placeholder="If different" />
+                {enrolWhatsappProblem && <div className="invalid-feedback">{enrolWhatsappProblem}</div>}
+              </div>
               {noContact && !enrolPhoneProblem && (
                 <div className="small mt-1" style={{ color: 'var(--warn)' }}>
                   One of the two is needed. The login goes out by mail and everything after

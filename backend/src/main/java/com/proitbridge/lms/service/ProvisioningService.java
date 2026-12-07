@@ -95,6 +95,50 @@ public class ProvisioningService {
         return null;
     }
 
+    /**
+     * The contact details of a new account, or why they cannot be used.
+     *
+     * Applies to every way a learner is created (the enrol form and the sheet import), so
+     * the rules cannot differ between them: the email is a real address, each number is a
+     * valid mobile for its country code, and the mobile number does not already belong to
+     * another learner. Two learners on one number meant credentials, reminders and the
+     * mentor's messages went to the wrong person.
+     */
+    private String contactProblem(RecordRow row) {
+        try {
+            Validate.email(row.email(), "Email");
+            String phone = Validate.phone(row.phone(), "Mobile number");
+            Validate.phone(row.whatsapp(), "WhatsApp number");
+            String holder = learnerHoldingPhone(phone, null);
+            if (holder != null) {
+                return "Mobile number " + phone + " already belongs to another learner (" + holder
+                        + "). Each learner needs their own mobile number.";
+            }
+        } catch (ResponseStatusException e) {
+            return e.getReason();
+        }
+        return null;
+    }
+
+    /** The email of a learner, other than excludeUserId, already on this mobile number; null if none. */
+    public String learnerHoldingPhone(String phone, String excludeUserId) {
+        if (phone == null || phone.isBlank()) return null;
+        return users.findByPhone(phone).stream()
+                .filter(u -> u.getRole() == User.Role.LEARNER && !u.getId().equals(excludeUserId))
+                .map(User::getEmail)
+                .findFirst().orElse(null);
+    }
+
+    /** The same rule for an edit of an existing learner's number: refused when another learner holds it. */
+    public void requirePhoneFree(String phone, String excludeUserId) {
+        String holder = learnerHoldingPhone(phone, excludeUserId);
+        if (holder != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Mobile number " + phone + " already belongs to another learner (" + holder
+                    + "). Each learner needs their own mobile number.");
+        }
+    }
+
     /** What the enrol form puts in sourceRow, as opposed to a sheet's row number. */
     public static final String MANUAL_SOURCE = "manual";
 
@@ -133,6 +177,7 @@ public class ProvisioningService {
         Optional<User> existing = credentials.accountByEmail(email);
         if (existing.isEmpty()) {
             String problem = rowProblem(row);
+            if (problem == null) problem = contactProblem(row);
             if (problem != null) return new Outcome(email, ERROR, problem, null);
             return new Outcome(email, "CREATED", "New. An account would be made.", null);
         }
@@ -196,13 +241,15 @@ public class ProvisioningService {
         }
 
         String problem = rowProblem(row);
+        if (problem == null) problem = contactProblem(row);
         if (problem != null) return new Outcome(email, ERROR, problem, null);
 
         User u = new User();
         u.setEmail(email);
         u.setFullName(row.fullName() == null ? email : row.fullName().trim());
-        u.setPhone(row.phone());
-        u.setWhatsapp(row.whatsapp());
+        /* stored in one form (national digits), whatever shape the sheet or form had */
+        u.setPhone(Validate.phone(row.phone(), "Mobile number"));
+        u.setWhatsapp(Validate.phone(row.whatsapp(), "WhatsApp number"));
         u.setRole(User.Role.LEARNER);
         var issued = credentials.issueFor(u.getFullName(), email);
         u.setLoginId(issued.loginId());

@@ -6,6 +6,7 @@ import { useToast } from '../../context/ToastContext'
 import { FormSkeleton } from '../../components/Skeletons'
 import TabBar from '../../components/TabBar'
 import { Card, Empty, Page, Tag } from '../../components/Ui'
+import { emailError, phoneError } from '../../api/validators'
 
 /**
  * The information and career form, rendered from configuration.
@@ -31,15 +32,28 @@ import { Card, Empty, Page, Tag } from '../../components/Ui'
 
 const SKILL_SECTION = 'technical'
 
-function Field({ field, value, onChange }) {
-  const id = `f_${field.sectionKey}_${field.key}`
+/* answered from the learner's record, not typed here; the server applies the same rule */
+const RECORD_KEYS = ['email', 'phone', 'whatsapp']
+
+/* the YEAR question's range: the same bounds LearnerService checks */
+const YEAR_FIRST = 1990
+const yearOptions = () => {
+  const last = new Date().getFullYear() + 4
+  return Array.from({ length: last - YEAR_FIRST + 1 }, (_, i) => String(last - i))
+}
+
+const fieldId = (field) => `f_${field.sectionKey}_${field.key}`
+
+function Field({ field, value, onChange, locked, problem }) {
+  const id = fieldId(field)
   const common = {
     id,
     name: field.key,
     value: value ?? '',
     onChange,
-    className: 'form-control',
-    disabled: field.readOnly
+    className: `form-control ${problem ? 'is-invalid' : ''}`,
+    disabled: locked,
+    'aria-invalid': problem ? true : undefined
   }
 
   const control = () => {
@@ -48,14 +62,21 @@ function Field({ field, value, onChange }) {
         return <textarea {...common} rows={3} />
       case 'CHOICE':
         return (
-          <select {...common} className="form-select">
+          <select {...common} className={`form-select ${problem ? 'is-invalid' : ''}`}>
             <option value="">Choose one</option>
             {(field.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
         )
+      case 'YEAR':
+        return (
+          <select {...common} className={`form-select ${problem ? 'is-invalid' : ''}`}>
+            <option value="">Choose a year</option>
+            {yearOptions().map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+        )
       case 'MULTI_CHOICE':
         return (
-          <div className="chips-pick">
+          <div className={`chips-pick ${problem ? 'is-invalid-group' : ''}`}>
             {(field.options || []).map((o) => {
               const picked = String(value || '').split('|').filter(Boolean)
               const on = picked.includes(o)
@@ -92,8 +113,9 @@ function Field({ field, value, onChange }) {
   if (field.type === 'CHECKBOX') {
     return (
       <div className="col-12 mb-3">
-        <label className="d-flex gap-2 align-items-start" style={{ fontSize: '.88rem' }}>
+        <label className={`d-flex gap-2 align-items-start ${problem ? 'text-danger' : ''}`} style={{ fontSize: '.88rem' }}>
           <input
+            id={id}
             type="checkbox"
             checked={value === 'yes'}
             onChange={(e) => onChange({
@@ -103,6 +125,7 @@ function Field({ field, value, onChange }) {
           <span>{field.label}</span>
         </label>
         {field.help && <div className="small muted ms-4">{field.help}</div>}
+        {problem && <div className="small text-danger ms-4">{problem}</div>}
       </div>
     )
   }
@@ -114,8 +137,9 @@ function Field({ field, value, onChange }) {
         {field.required && <span className="req"> *</span>}
       </label>
       {control()}
+      {problem && <div className="invalid-feedback d-block">{problem}</div>}
       {field.help && <div className="small muted mt-1">{field.help}</div>}
-      {field.readOnly && (
+      {locked && (
         <div className="small muted mt-1">From your record, so it is not edited here.</div>
       )}
     </div>
@@ -135,6 +159,9 @@ export default function IntakeForm() {
      than shown with nothing in it */
   const [skills, setSkills] = useState([])
   const [busy, setBusy] = useState(false)
+  /* key -> what is wrong with it, shown in red after a save is refused */
+  const [problems, setProblems] = useState({})
+  const [banner, setBanner] = useState(null)
 
   useEffect(() => {
     api.get('/learner/settings/skills')
@@ -170,12 +197,40 @@ export default function IntakeForm() {
 
   const done = new Set(form.completedSections || [])
   const total = sections.length
-  const set = (e) => setDraft((d) => ({ ...d, [e.target.name]: e.target.value }))
+  const set = (e) => {
+    const { name, value } = e.target
+    setDraft((d) => ({ ...d, [name]: value }))
+    /* the red goes as soon as the learner deals with it */
+    setProblems((p) => {
+      if (!p[name]) return p
+      const next = { ...p }
+      delete next[name]
+      return next
+    })
+    setBanner(null)
+  }
 
   const switchTo = (key) => {
     setActive(key)
     setDraft(form.sections?.[key] || {})
+    setProblems({})
+    setBanner(null)
   }
+
+  /*
+   * Email and contact number always come from the record. WhatsApp comes from the record
+   * when it has one; when it does not, the learner gives it here and it is saved to the
+   * record, after which it is shown locked like the others.
+   */
+  const recordValue = (key) => {
+    if (key === 'email') return learner.email || ''
+    if (key === 'phone') return learner.phone || ''
+    if (key === 'whatsapp') return learner.whatsapp || ''
+    return undefined
+  }
+  const isLocked = (f) => f.readOnly || f.key === 'email' || f.key === 'phone'
+    || (f.key === 'whatsapp' && !!learner.whatsapp)
+  const valueOf = (f) => (RECORD_KEYS.includes(f.key) && isLocked(f) ? recordValue(f.key) : draft[f.key])
 
   const profileType = draft.profileType || form.profileType
 
@@ -188,20 +243,56 @@ export default function IntakeForm() {
     .filter((f) => f.sectionKey === active && f.active !== false)
     .filter((f) => !f.showWhen?.length || f.showWhen.includes(profileType))
 
+  const blank = (v) => !String(v ?? '').trim()
   const missing = visible
-    .filter((f) => f.required && !f.readOnly && !String(draft[f.key] || '').trim())
+    .filter((f) => f.required && !isLocked(f) && blank(draft[f.key]))
     .map((f) => f.label)
 
+  /*
+   * Why this section cannot be saved yet, as red marks on the fields. Mirrors the server:
+   * a section that asks anything needs at least one answer, every required question needs
+   * one, and a phone or email answer has to be a real one.
+   */
+  const checkSection = () => {
+    const found = {}
+    const askable = visible.filter((f) => !isLocked(f))
+    const skillKeys = active === SKILL_SECTION ? skills.map((s) => `skill_${s}`) : []
+    const given = askable.some((f) => !blank(draft[f.key]) && draft[f.key] !== 'no')
+      || skillKeys.some((k) => !blank(draft[k]))
+    if (askable.length + skillKeys.length > 0 && !given) {
+      askable.forEach((f) => { found[f.key] = f.required ? 'Required.' : 'Fill this in.' })
+      return { found, message: 'Nothing was entered in this section. Fill in the highlighted fields before saving.' }
+    }
+    askable.forEach((f) => {
+      if (f.required && blank(draft[f.key])) found[f.key] = 'Required.'
+      else if (f.type === 'PHONE' && phoneError(draft[f.key])) found[f.key] = phoneError(draft[f.key])
+      else if (f.type === 'EMAIL' && emailError(draft[f.key])) found[f.key] = emailError(draft[f.key])
+    })
+    const n = Object.keys(found).length
+    return { found, message: n ? `${n} field${n === 1 ? '' : 's'} still need${n === 1 ? 's' : ''} attention.` : null }
+  }
+
   const save = async () => {
-    if (missing.length > 0) {
-      toast.push(`Still needed: ${missing.slice(0, 3).join(', ')}`, 'bad')
+    const { found, message } = checkSection()
+    if (message) {
+      setProblems(found)
+      setBanner(message)
+      /* take the learner to the first one */
+      const first = visible.find((f) => found[f.key])
+      const el = first && document.getElementById(fieldId(first))
+      if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus({ preventScroll: true }) }
       return
     }
     setBusy(true)
     try {
+      const gaveWhatsapp = !learner.whatsapp && !blank(draft.whatsapp)
       const updated = await api.put(`/learner/intake/${active}`, draft)
       setForm(updated)
+      setProblems({})
+      setBanner(null)
       toast.push('Section saved.')
+      /* a WhatsApp number given here is now on the record, and shown locked */
+      if (gaveWhatsapp) await reload()
       const next = sections.find((s) => !new Set(updated.completedSections).has(s.key))
       if (next) { switchTo(next.key); return }
       /*
@@ -214,6 +305,8 @@ export default function IntakeForm() {
       await reload()
       nav('/learn')
     } catch (e) {
+      /* the server's reason (for example a number already refused) shown on the form too */
+      setBanner(e.message)
       toast.push(e.message, 'bad')
     } finally {
       setBusy(false)
@@ -240,6 +333,9 @@ export default function IntakeForm() {
       />
 
       <Card note={current?.note}>
+        {banner && (
+          <div className="alert alert-danger py-2 small" role="alert">{banner}</div>
+        )}
         <div className="row">
           {visible.length === 0 && !(active === SKILL_SECTION && skills.length > 0) && (
             <div className="col-12">
@@ -272,6 +368,7 @@ export default function IntakeForm() {
                   }}
                   value={draft[`skill_${s}`]}
                   onChange={set}
+                  problem={problems[`skill_${s}`]}
                 />
               ))}
             </>
@@ -281,7 +378,9 @@ export default function IntakeForm() {
             <Field
               key={f.id || f.key}
               field={f}
-              value={f.readOnly && f.key === 'email' ? learner.email : draft[f.key]}
+              value={valueOf(f)}
+              locked={isLocked(f)}
+              problem={problems[f.key]}
               onChange={set}
             />
           ))}
