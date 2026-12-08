@@ -421,6 +421,11 @@
 
 .zl-foot { position: absolute; left: 0; right: 0; bottom: 40px; text-align: center; font-size: 13px; color: #5A6580; }
 
+/* the staff door: mild blue input boxes, so it is not mistaken for the learner door */
+.zl-staff .zl-field { background: #EAF3FF; border-color: #C9DDF8; }
+.zl-staff .zl-field input::placeholder { color: #6F86AD; }
+.zl-staff .zl-field:focus-within { background: #F3F8FF; }
+
 @media (prefers-reduced-motion: reduce) {
   .zl-submit, .zl-field { transition: none; }
 }

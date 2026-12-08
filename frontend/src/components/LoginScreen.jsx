@@ -38,7 +38,7 @@ export default function LoginScreen({ portal, forgotTo, switchText, switchLinkTe
   }
 
   return (
-    <div className="zl">
+    <div className={`zl ${portal === 'STAFF' ? 'zl-staff' : ''}`}>
       <section className="zl-hero">
         <div className="zl-rings" aria-hidden="true">
           <span className="zl-ring r1" /><span className="zl-ring r2" />
