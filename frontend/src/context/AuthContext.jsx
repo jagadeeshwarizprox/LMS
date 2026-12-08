@@ -33,11 +33,11 @@ export function AuthProvider({ children }) {
 
   /* the portal is passed so the server can refuse a learner at the staff door and
      the other way round, after the password is checked rather than before */
-  const signIn = async (email, password, portal) => {
+  const signIn = async (email, password, portal, remember = true) => {
     const data = await api.post('/auth/login', {
       email, password, portal, deviceId: deviceId(), deviceLabel: deviceLabel()
     })
-    setToken(data.token)
+    setToken(data.token, remember)
     setUser(data.user)
     return data.user
   }

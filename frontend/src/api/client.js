@@ -3,7 +3,14 @@ const BASE = import.meta.env.VITE_API_BASE || '/api'
    element has to load on its own (it cannot go through request() and its headers) */
 export const API_ORIGIN = BASE.replace(/\/api\/?$/, '')
 
-let token = localStorage.getItem('pib.token') || null
+/*
+ * "Remember me" on the sign-in page decides where the token lives: localStorage keeps
+ * it after the browser closes, sessionStorage forgets it then. Whichever one holds a
+ * token at load is the choice made at sign in, and later token swaps (a password
+ * change) stay in the same place.
+ */
+let token = localStorage.getItem('pib.token') || sessionStorage.getItem('pib.token') || null
+let remember = !sessionStorage.getItem('pib.token')
 
 /** A stable, meaningless id for this browser. It identifies a device, not a person. */
 function deviceId() {
@@ -26,10 +33,12 @@ export function deviceLabel() {
 
 export { deviceId }
 
-export function setToken(t) {
+export function setToken(t, keep) {
+  if (keep !== undefined) remember = keep
   token = t
-  if (t) localStorage.setItem('pib.token', t)
-  else localStorage.removeItem('pib.token')
+  localStorage.removeItem('pib.token')
+  sessionStorage.removeItem('pib.token')
+  if (t) (remember ? localStorage : sessionStorage).setItem('pib.token', t)
 }
 
 export function getToken() {
