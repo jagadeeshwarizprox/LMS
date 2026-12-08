@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
+import { zoomLinkError } from '../../api/validators'
 import { useToast } from '../../context/ToastContext'
 import { useAuth } from '../../context/AuthContext'
 import { TableSkeleton } from '../../components/Skeletons'
@@ -112,10 +113,8 @@ export default function MentorSlots() {
 
   const set = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target.value }))
 
-  const slotLinkProblem = draft.joinUrl.trim()
-    && !/^https?:\/\/\S+\.\S+/i.test(draft.joinUrl.trim())
-    ? 'A join link starts with https:// and points at a real address.'
-    : null
+  const slotLinkProblem = zoomLinkError(draft.joinUrl)
+  const roomLinkProblem = zoomLinkError(room.joinUrl)
 
   const release = async () => {
     if (busy) return
@@ -207,8 +206,10 @@ export default function MentorSlots() {
         <div className="row g-2 align-items-end">
           <div className="col-md-6">
             <label className="form-label">Zoom link</label>
-            <input className="form-control" value={room.joinUrl}
+            <input className={`form-control ${roomLinkProblem ? 'is-invalid' : ''}`} value={room.joinUrl}
+              placeholder="https://zoom.us/j/..."
               onChange={(e) => setRoom((r) => ({ ...r, joinUrl: e.target.value }))} />
+            {roomLinkProblem && <div className="invalid-feedback">{roomLinkProblem}</div>}
           </div>
           <div className="col-md-3">
             <label className="form-label">Passcode</label>
@@ -216,7 +217,7 @@ export default function MentorSlots() {
               onChange={(e) => setRoom((r) => ({ ...r, passcode: e.target.value }))} />
           </div>
           <div className="col-md-3">
-            <button className="btn btn-pib w-100" onClick={saveRoom} disabled={!room.joinUrl}>Save room</button>
+            <button className="btn btn-pib w-100" onClick={saveRoom} disabled={!room.joinUrl || !!roomLinkProblem}>Save room</button>
           </div>
         </div>
       </Card>

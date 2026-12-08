@@ -114,6 +114,11 @@ public class FeatureService {
             m.put("key", f.getKey());
             m.put("label", f.getLabel());
             m.put("trackDefault", track);
+            /* both track defaults and the learner's track, so the panel can switch the
+               right one and send the other back unchanged */
+            m.put("track", premium ? "PREMIUM" : "BATCH");
+            m.put("forPremium", f.isForPremium());
+            m.put("forBatch", f.isForBatch());
             m.put("override", over);
             m.put("effective", over == null ? track : over);
             out.add(m);

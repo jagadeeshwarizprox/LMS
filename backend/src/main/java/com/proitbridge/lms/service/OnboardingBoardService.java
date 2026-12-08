@@ -210,7 +210,8 @@ public class OnboardingBoardService {
     /** Mark the group link, the one step in stage one the LMS can actually hold. */
     public Learner setGroupLink(String learnerId, String link) {
         Learner l = learners.findById(learnerId).orElseThrow();
-        l.setWhatsappGroupLink(link);
+        /* the same rule as a batch's group link */
+        l.setWhatsappGroupLink(Validate.whatsappGroupLink(link, "WhatsApp group link"));
         return learners.save(l);
     }
 

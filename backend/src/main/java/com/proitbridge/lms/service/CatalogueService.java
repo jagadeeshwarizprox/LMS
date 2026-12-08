@@ -1255,6 +1255,11 @@ public class CatalogueService {
     public List<CaseStudy> caseStudyList() { return caseStudies.findAll(); }
 
     public JobPost saveJob(JobPost body, String actorEmail) {
+        String apply = Validate.applicationLink(body.getApplyUrl(), "Application link");
+        if (apply == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A job needs its application link.");
+        }
+        body.setApplyUrl(apply);
         JobPost saved = jobs.save(body);
         activity.log(null, actorEmail, "SAVE_JOB", "job", saved.getTitle());
         return saved;

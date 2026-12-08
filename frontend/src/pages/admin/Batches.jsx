@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
-import { linkError } from '../../api/validators'
+import { whatsappGroupLinkError } from '../../api/validators'
+
+/* today in the browser's calendar, as YYYY-MM-DD: the earliest start date allowed */
+const todayIso = () => {
+  const d = new Date()
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+/* a start date that has already passed; empty means "the next Tuesday", which is fine */
+const pastDateError = (v) => (v && v < todayIso() ? 'That date has already passed. Choose today or a later date.' : null)
 import { useToast } from '../../context/ToastContext'
 import { useDialog } from '../../components/Dialog'
 import { TableSkeleton } from '../../components/Skeletons'
@@ -34,7 +42,8 @@ export default function Batches() {
 
   /* a link box that took three random letters resolved against our own origin, so a
      learner tapping Group landed back on the LMS home page */
-  const linkProblem = linkError(draft.whatsappLink)
+  const linkProblem = whatsappGroupLinkError(draft.whatsappLink)
+  const dateProblem = pastDateError(draft.startDate)
 
   const create = async () => {
     try {
@@ -105,9 +114,9 @@ export default function Batches() {
           options: mentors.map((m) => ({ value: m.id, label: m.name })),
           placeholder: `Keep ${b.mentor || 'as is'}`
         },
-        { name: 'startDate', label: 'Start date', type: 'date' },
+        { name: 'startDate', label: 'Start date', type: 'date', validate: pastDateError },
         { name: 'whatsappLink', label: 'WhatsApp link', placeholder: b.whatsappLink || '',
-          validate: linkError }
+          validate: whatsappGroupLinkError }
       ],
       confirmLabel: 'Save'
     })
@@ -178,7 +187,9 @@ export default function Batches() {
           </div>
           <div className="col-md-2">
             <label className="form-label">Start date</label>
-            <input className="form-control" type="date" value={draft.startDate} onChange={set('startDate')} />
+            <input className={`form-control ${dateProblem ? 'is-invalid' : ''}`} type="date" min={todayIso()}
+              value={draft.startDate} onChange={set('startDate')} />
+            {dateProblem && <div className="invalid-feedback">{dateProblem}</div>}
           </div>
           <div className="col-md-2">
             <label className="form-label">WhatsApp link</label>
@@ -191,7 +202,7 @@ export default function Batches() {
           </div>
           <div className="col-12">
             <button className="btn btn-pib" onClick={create}
-              disabled={!draft.code || !draft.name || !draft.mentorId || !!linkProblem}>
+              disabled={!draft.code || !draft.name || !draft.mentorId || !!linkProblem || !!dateProblem}>
               Create the batch
             </button>
             {/* the code is not a name: a register full of rows called B57 is unreadable */}

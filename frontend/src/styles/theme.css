@@ -4618,3 +4618,17 @@ body.dark .sheet-tabs button.on { background: var(--surface); border-bottom-colo
   font-weight: 600;
   font-size: var(--t-sm);
 }
+
+/* intake answers on the learner record: one label column, one value column, every row
+   lined up; a single column on a phone */
+.intake-grid { display: grid; grid-template-columns: 1fr; row-gap: 0; font-size: .87rem; }
+.intake-row {
+  display: grid; grid-template-columns: minmax(160px, 38%) 1fr; column-gap: 16px;
+  padding: 6px 0; border-bottom: 1px solid var(--line); align-items: start;
+}
+.intake-row:last-child { border-bottom: 0; }
+.intake-row dt { font-weight: 500; color: var(--ink-60); margin: 0; }
+.intake-row dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 575.98px) {
+  .intake-row { grid-template-columns: 1fr; row-gap: 2px; }
+}

@@ -26,16 +26,57 @@ const TABS = [
   ['notes', 'Notes and goals']
 ]
 
-function SectionDump({ title, data }) {
+/*
+ * The intake answers, shown under the questions that asked them.
+ *
+ * Answers are stored as a map keyed by question ("mathComfort", "gradYear") with raw
+ * values ("yes", "FRESHER"), and the record used to print exactly that: internal keys as
+ * labels, two pairs to a row so labels and values zig-zagged, and capitalisation that
+ * changed from one line to the next. Each answer now sits under its configured label,
+ * in the form's own order, in one aligned two-column grid. Values are formatted for
+ * reading only; nothing stored is changed.
+ */
+const PROFILE_LABELS = { FRESHER: 'Fresher', WORKING: 'Working professional', CAREER_GAP: 'Returning after a career gap' }
+
+const sentence = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s)
+
+/* "mathComfort" -> "Math comfort", "skill_Writing" -> "Writing", "grad_year" -> "Grad year" */
+const humanize = (key) => {
+  if (key.startsWith('skill_')) return key.slice(6)
+  return sentence(key.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())
+}
+
+function displayValue(v, type) {
+  if (v === null || v === undefined || String(v).trim() === '') return '—'
+  if (Array.isArray(v)) return v.filter(Boolean).join(', ') || '—'
+  const s = String(v).trim()
+  if (type === 'CHECKBOX' || s === 'yes' || s === 'no') return s === 'yes' ? 'Yes' : s === 'no' ? 'No' : s
+  if (PROFILE_LABELS[s]) return PROFILE_LABELS[s]
+  if (/^[A-Z][A-Z_]+$/.test(s)) return sentence(s.replace(/_/g, ' ').toLowerCase())
+  if (type === 'MULTI_CHOICE' || s.includes('|')) return s.split('|').filter(Boolean).join(', ')
+  /* addresses and links stay exactly as typed */
+  if (type === 'EMAIL' || type === 'LINK' || /^(https?:\/\/|[^\s@]+@)/i.test(s)) return s
+  return sentence(s)
+}
+
+function SectionDump({ title, data, fields }) {
   if (!data || Object.keys(data).length === 0) return null
+  /* configured questions first, in the form's order; anything older or unconfigured after */
+  const known = (fields || []).filter((f) => f.key in data)
+  const knownKeys = new Set(known.map((f) => f.key))
+  const rows = [
+    ...known.map((f) => ({ key: f.key, label: f.label || humanize(f.key), value: displayValue(data[f.key], f.type) })),
+    ...Object.keys(data).filter((k) => !knownKeys.has(k))
+      .map((k) => ({ key: k, label: humanize(k), value: displayValue(data[k]) }))
+  ]
   return (
-    <div className="mb-3">
+    <div className="mb-4">
       <div className="eyebrow mb-2">{title}</div>
-      <dl className="row mb-0" style={{ fontSize: '.87rem' }}>
-        {Object.entries(data).map(([k, v]) => (
-          <div className="col-md-6 d-flex gap-2 mb-1" key={k}>
-            <dt className="text-muted fw-normal" style={{ minWidth: 150 }}>{k}</dt>
-            <dd className="mb-0">{String(v)}</dd>
+      <dl className="intake-grid mb-0">
+        {rows.map((r) => (
+          <div className="intake-row" key={r.key}>
+            <dt>{r.label}</dt>
+            <dd>{r.value}</dd>
           </div>
         ))}
       </dl>
@@ -311,9 +352,23 @@ export default function LearnerRecord() {
                   )}
                 </div>
               )}
-              {Object.entries(data.background.sections).map(([k, v]) => (
-                <SectionDump key={k} title={k} data={v} />
-              ))}
+              {(() => {
+                /* sections in the form's order, each under its configured name */
+                const labels = data.backgroundLabels || { sections: [], fields: [] }
+                const order = labels.sections.map((s) => s.key)
+                const keys = Object.keys(data.background.sections).sort((a, b) => {
+                  const ia = order.indexOf(a); const ib = order.indexOf(b)
+                  return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
+                })
+                return keys.map((k) => (
+                  <SectionDump
+                    key={k}
+                    title={labels.sections.find((s) => s.key === k)?.label || humanize(k)}
+                    data={data.background.sections[k]}
+                    fields={labels.fields.filter((f) => f.sectionKey === k)}
+                  />
+                ))
+              })()}
             </>
           )}
         </Card>

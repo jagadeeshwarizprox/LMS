@@ -81,6 +81,52 @@ export function linkError(raw) {
   return null
 }
 
+/*
+ * Links of a particular kind: the same rules as Validate.java (whatsappGroupLink,
+ * zoomLink, applicationLink). Every form that takes one of these uses the function
+ * here, never its own pattern.
+ */
+
+/** chat.whatsapp.com/<invite code>: the link WhatsApp's "Invite via link" gives. */
+export function whatsappGroupLinkError(raw) {
+  const basic = linkError(raw)
+  if (basic || !raw || !String(raw).trim()) return basic
+  const url = new URL(String(raw).trim())
+  if (url.hostname.toLowerCase() !== 'chat.whatsapp.com' || !/^\/(invite\/)?[A-Za-z0-9]{20,24}\/?$/.test(url.pathname)) {
+    return 'Must be a WhatsApp group invite link: https://chat.whatsapp.com/ followed by the invite code.'
+  }
+  return null
+}
+
+/** zoom.us or zoomgov.com: /j/, /s/, /w/ meeting number, /my/ personal room, web client, registration. */
+export function zoomLinkError(raw) {
+  const basic = linkError(raw)
+  if (basic || !raw || !String(raw).trim()) return basic
+  const url = new URL(String(raw).trim())
+  const host = url.hostname.toLowerCase()
+  const zoomHost = host === 'zoom.us' || host.endsWith('.zoom.us') || host === 'zoomgov.com' || host.endsWith('.zoomgov.com')
+  const path = /^\/((j|s|w)\/\d{9,11}|my\/[A-Za-z0-9._-]+|wc\/(join\/)?\d{9,11}(\/join)?|meeting\/register\/[A-Za-z0-9_-]+)\/?$/
+  if (!zoomHost || !path.test(url.pathname)) {
+    return 'Must be a Zoom meeting link, such as https://zoom.us/j/ and the meeting number. Google Meet, WhatsApp and other links are not accepted.'
+  }
+  return null
+}
+
+/** Any job site or careers page, but a real, complete web address. */
+export function applicationLinkError(raw) {
+  const basic = linkError(raw)
+  if (basic || !raw || !String(raw).trim()) return basic
+  const value = String(raw).trim()
+  const url = new URL(value)
+  const host = url.hostname.toLowerCase()
+  const last = host.slice(host.lastIndexOf('.') + 1)
+  if (value.length > 2048 || url.username || url.password || /\s/.test(value)
+      || !/^[a-z]{2,}$/.test(last) || host.startsWith('.') || host.includes('..')) {
+    return 'Not a valid application link. Paste the full address of the job posting, starting with https://'
+  }
+  return null
+}
+
 /** For an input: the message, or empty string, so it can go straight into the DOM. */
 export const phoneHint = (v) => phoneError(v) || ''
 export const linkHint = (v) => linkError(v) || ''

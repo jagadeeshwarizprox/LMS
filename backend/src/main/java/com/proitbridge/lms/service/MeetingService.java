@@ -67,9 +67,14 @@ public class MeetingService {
     }
 
     public MeetingRoom saveRoom(String mentorId, String joinUrl, String passcode, String label) {
+        /* the mentor's standing room is a Zoom room, checked like every session link */
+        String zoom = Validate.zoomLink(joinUrl, "Zoom link");
+        if (zoom == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paste your Zoom meeting link.");
+        }
         MeetingRoom r = standingRoom(mentorId).orElseGet(MeetingRoom::new);
         r.setOwnerId(mentorId);
-        r.setJoinUrl(joinUrl);
+        r.setJoinUrl(zoom);
         r.setPasscode(passcode);
         /* a form that does not send the label keeps the one already there */
         if (label != null && !label.isBlank()) r.setLabel(label);

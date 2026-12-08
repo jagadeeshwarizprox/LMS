@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client'
+import { zoomLinkError } from '../../api/validators'
 import { Page, Card, Grid, Stat, Tag, LoadError, fmtDate } from '../../components/Ui'
 import { TableSkeleton } from '../../components/Skeletons'
 import Drawer from '../../components/Drawer'
@@ -362,9 +363,7 @@ function SessionForm({ existing, weekStart, dayIndex, mentors, batches, isAdmin,
    * A link is checked here as well as on the server. The box used to take three letters
    * or a sentence, store it, and fail at the moment somebody tried to join.
    */
-  const linkProblem = joinUrl.trim() && !/^https?:\/\/\S+\.\S+/i.test(joinUrl.trim())
-    ? 'A join link starts with https:// and points at a real address.'
-    : null
+  const linkProblem = zoomLinkError(joinUrl)
 
   const save = async () => {
     if (linkProblem) { toast.push(linkProblem, 'bad'); return }

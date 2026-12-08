@@ -333,6 +333,30 @@ public class MentorService {
         m.put("overview", learnerRow(l));
         m.put("gates", learnerService.gates(l));
         m.put("background", intakeForms.findByLearnerId(learnerId).orElse(null));
+        /*
+         * The questions behind the answers. The record showed the stored keys
+         * ("mathComfort", "gradYear") and raw values ("yes", "FRESHER"), because the answers
+         * are a free-form map keyed by question. Sending the configured sections and
+         * questions lets the page show each answer under its real label, in the form's
+         * order. Both collections are small, hand-entered configuration.
+         */
+        Map<String, Object> labels = new LinkedHashMap<>();
+        labels.put("sections", mongo.findAll(FormSection.class).stream()
+                .sorted(Comparator.comparingInt(FormSection::getPosition))
+                .map(s -> Map.of("key", s.getKey(), "label", s.getLabel() == null ? s.getKey() : s.getLabel()))
+                .toList());
+        labels.put("fields", mongo.findAll(FormField.class).stream()
+                .sorted(Comparator.comparingInt(FormField::getPosition))
+                .map(f -> {
+                    Map<String, Object> q = new LinkedHashMap<>();
+                    q.put("sectionKey", f.getSectionKey());
+                    q.put("key", f.getKey());
+                    q.put("label", f.getLabel());
+                    q.put("type", f.getType());
+                    return q;
+                })
+                .toList());
+        m.put("backgroundLabels", labels);
         m.put("resumes", resumes.findByLearnerIdOrderByVersionDesc(learnerId));
         m.put("assignments", assignments.findByLearnerId(learnerId).stream().map(this::assignmentView).toList());
         m.put("projects", projects.findByLearnerId(learnerId).stream().map(this::projectView).toList());

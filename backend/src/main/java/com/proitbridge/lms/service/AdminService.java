@@ -552,9 +552,11 @@ public class AdminService {
         }
         if (body.getStartDate() == null) {
             body.setStartDate(ProvisioningService.nextTuesday(LocalDate.now()));
+        } else {
+            requireNotPast(body.getStartDate());
         }
         if (body.getInductionDate() == null) body.setInductionDate(body.getStartDate());
-        body.setWhatsappLink(Validate.link(body.getWhatsappLink(), "WhatsApp link"));
+        body.setWhatsappLink(Validate.whatsappGroupLink(body.getWhatsappLink(), "WhatsApp link"));
         body.setCommunityLink(Validate.link(body.getCommunityLink(), "Community link"));
         Batch saved = batches.save(body);
         activity.log(null, actorEmail, "CREATE_BATCH", "batch", saved.getCode());
@@ -572,6 +574,18 @@ public class AdminService {
      * Changing the mentor moves the whole cohort with it, because that is what a batch
      * mentor means. Anything left null is left alone.
      */
+    /**
+     * A batch cannot be set to start on a day that has already gone. Today is allowed.
+     * "Today" is India's date, whatever time zone the server runs in.
+     */
+    private static void requireNotPast(LocalDate start) {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        if (start.isBefore(today)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "The start date " + start + " has already passed. Choose today or a later date.");
+        }
+    }
+
     public Batch updateBatch(String batchId, Map<String, String> body, String actorEmail) {
         Batch b = batches.findById(batchId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found."));
@@ -579,13 +593,15 @@ public class AdminService {
         String name = body.get("name");
         if (name != null) b.setName(name.trim());
         String wa = body.get("whatsappLink");
-        if (wa != null) b.setWhatsappLink(Validate.link(wa, "WhatsApp link"));
+        if (wa != null) b.setWhatsappLink(Validate.whatsappGroupLink(wa, "WhatsApp link"));
         String community = body.get("communityLink");
         if (community != null) b.setCommunityLink(Validate.link(community, "Community link"));
 
         String start = body.get("startDate");
         if (start != null && !start.isBlank()) {
             LocalDate d = LocalDate.parse(start);
+            /* a batch that already started keeps its date; a new date cannot be in the past */
+            if (!d.equals(b.getStartDate())) requireNotPast(d);
             b.setStartDate(d);
             if (b.getInductionDate() == null || !b.isInductionDone()) b.setInductionDate(d);
         }

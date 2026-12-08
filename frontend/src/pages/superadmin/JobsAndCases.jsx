@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
+import { applicationLinkError } from '../../api/validators'
 import { useToast } from '../../context/ToastContext'
 import { useDialog } from '../../components/Dialog'
 import { TableSkeleton } from '../../components/Skeletons'
@@ -46,7 +47,8 @@ export default function JobsAndCases() {
   const moduleName = (id) => modules.find((m) => m.id === id)?.name
 
   const saveJob = async () => {
-    if (!isUrl(job.applyUrl)) { toast.push('The apply link should start with https://', 'bad'); return }
+    const applyProblem = job.applyUrl.trim() ? applicationLinkError(job.applyUrl) : 'A job needs its application link.'
+    if (applyProblem) { toast.push(applyProblem, 'bad'); return }
     try {
       await api.post('/super/catalogue/jobs', job)
       toast.push(job.id ? 'Opening updated.' : 'Opening posted.')
@@ -109,7 +111,7 @@ export default function JobsAndCases() {
               </div>
               <div className="col-md-5">
                 <label className="form-label">Apply link</label>
-                <input className={`form-control ${isUrl(job.applyUrl) ? '' : 'is-invalid'}`}
+                <input className={`form-control ${applicationLinkError(job.applyUrl) ? 'is-invalid' : ''}`}
                   value={job.applyUrl} onChange={setJ('applyUrl')} placeholder="https://" />
               </div>
               <div className="col-12 d-flex gap-2">

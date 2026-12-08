@@ -602,7 +602,7 @@ public class ScheduleService {
          * over, had nowhere to go. A join URL given here becomes a room pinned to this
          * session; leave it blank and the host's own room is used as before.
          */
-        String joinUrl = Validate.link(str(body, "joinUrl", null), "Join link");
+        String joinUrl = Validate.zoomLink(str(body, "joinUrl", null), "Join link");
         if (joinUrl == null) {
             if (s.getMentorId() != null) standingRoom(s.getMentorId()).ifPresent(r -> s.setRoomId(r.getId()));
             return slots.save(s);
@@ -716,7 +716,7 @@ public class ScheduleService {
             if (host != null) s.setMentorId(host);
         }
         if (body.containsKey("joinUrl")) {
-            String joinUrl = Validate.link(str(body, "joinUrl", null), "Join link");
+            String joinUrl = Validate.zoomLink(str(body, "joinUrl", null), "Join link");
             if (joinUrl == null) {
                 /* cleared on purpose: fall back to whoever is hosting */
                 s.setRoomId(null);

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
+import { whatsappGroupLinkError } from '../../api/validators'
 import Pager, { usePagedList } from '../../components/Pager'
 import Avatar from '../../components/Avatar'
 import { useDialog } from '../../components/Dialog'
@@ -40,7 +41,8 @@ export default function OnboardingBoard() {
           + 'once their group exists. Setting it clears that gate on this board.',
       fields: [{
         name: 'link', label: 'Group link', required: true,
-        placeholder: 'https://chat.whatsapp.com/...'
+        placeholder: 'https://chat.whatsapp.com/...',
+        validate: whatsappGroupLinkError
       }],
       confirmLabel: 'Save'
     })

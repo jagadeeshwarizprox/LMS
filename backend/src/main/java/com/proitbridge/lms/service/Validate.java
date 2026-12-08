@@ -108,6 +108,74 @@ public final class Validate {
         return value.toLowerCase(Locale.ROOT);
     }
 
+    /*
+     * Links of a particular kind.
+     *
+     * A batch's WhatsApp box took a YouTube link, a session's join box took a Google Meet
+     * link, because each only asked "is this a web address". Each kind now has its own
+     * rule, used by every form that takes that kind (and mirrored in validators.js), so
+     * two forms can never disagree about what a WhatsApp group link is.
+     */
+
+    /** chat.whatsapp.com/<invite code>: the link WhatsApp's "Invite via link" gives. */
+    private static final java.util.regex.Pattern WHATSAPP_GROUP_PATH =
+            java.util.regex.Pattern.compile("^/(invite/)?[A-Za-z0-9]{20,24}/?$");
+
+    public static String whatsappGroupLink(String raw, String field) {
+        String value = link(raw, field);
+        if (value == null) return null;
+        URI uri = URI.create(value);
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        if (!host.equals("chat.whatsapp.com") || !WHATSAPP_GROUP_PATH.matcher(path).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    field + " must be a WhatsApp group invite link: https://chat.whatsapp.com/ followed by the "
+                    + "invite code (WhatsApp group, then Invite via link, then Copy link).");
+        }
+        return value;
+    }
+
+    /* Zoom meeting links: /j/ meeting id, /s/ start, /w/ webinar, /my/ personal room,
+       /wc/join/ web client, /meeting/register/ registration, on zoom.us or zoomgov.com */
+    private static final java.util.regex.Pattern ZOOM_PATH = java.util.regex.Pattern.compile(
+            "^/((j|s|w)/\\d{9,11}|my/[A-Za-z0-9._-]+|wc/(join/)?\\d{9,11}(/join)?|meeting/register/[A-Za-z0-9_-]+)/?$");
+
+    public static String zoomLink(String raw, String field) {
+        String value = link(raw, field);
+        if (value == null) return null;
+        URI uri = URI.create(value);
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        boolean zoomHost = host.equals("zoom.us") || host.endsWith(".zoom.us")
+                || host.equals("zoomgov.com") || host.endsWith(".zoomgov.com");
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        if (!zoomHost || !ZOOM_PATH.matcher(path).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    field + " must be a Zoom meeting link, such as https://zoom.us/j/ followed by the meeting "
+                    + "number. Google Meet, WhatsApp and other links are not accepted.");
+        }
+        return value;
+    }
+
+    /*
+     * An application link: any job site or careers page, but a real web address. On top
+     * of link(): no spaces or user details, a host that is a name with a proper ending
+     * (not "localhost" or "jobs.123"), and a sane length.
+     */
+    public static String applicationLink(String raw, String field) {
+        String value = link(raw, field);
+        if (value == null) return null;
+        URI uri = URI.create(value);
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        String last = host.substring(host.lastIndexOf('.') + 1);
+        if (value.length() > 2048 || uri.getUserInfo() != null || value.matches(".*\\s.*")
+                || !last.matches("[a-z]{2,}") || host.startsWith(".") || host.contains("..")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    field + " is not a valid application link. Paste the full address of the job posting, "
+                    + "starting with https://");
+        }
+        return value;
+    }
+
     /**
      * A link has to be absolute and has to be http or https.
      *
