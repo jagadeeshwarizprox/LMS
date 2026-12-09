@@ -73,8 +73,12 @@ export default function LoginScreen({ portal, forgotTo, switchText, switchLinkTe
         <div className="zl-arcs" aria-hidden="true"><span /><span /><span /></div>
 
         <div className="zl-form-wrap">
-          <h2 className="zl-title">Welcome Back!</h2>
-          <p className="zl-sub">Continue where your learning journey left off.</p>
+          {portal === 'STAFF'
+            ? <h2 className="zl-title">Welcome Team!</h2>
+            : <>
+                <h2 className="zl-title">Welcome Back!</h2>
+                <p className="zl-sub">Continue where your learning journey left off.</p>
+              </>}
 
           <form onSubmit={submit} className="zl-form">
             <label className="zl-label" htmlFor="email">Email address</label>
