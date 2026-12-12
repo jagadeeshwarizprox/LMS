@@ -4,7 +4,8 @@ import { ArrowUp, ArrowDown,
   CalendarClock, Settings2, Library, ToggleRight, HelpCircle, Network, ScrollText,
   ShieldCheck, Upload, Mail, Boxes, ListChecks, Moon, Sun, LogOut, ChevronDown,
   PanelLeftClose, PanelLeftOpen, Search, X, Check, RotateCw, Ban, Pencil, Loader2,
-  Menu, Columns3, Lock, Eye, EyeOff, ArrowRight, Play
+  Menu, Columns3, Lock, Eye, EyeOff, ArrowRight, Play,
+  Monitor, AppWindow, Settings
 } from 'lucide-react'
 
 /**
@@ -24,7 +25,8 @@ const MAP = {
   menu: Menu, signout: LogOut, board: Columns3, settings: Settings2,
   shield: ShieldCheck, layers: Boxes, book: Library, form: ClipboardList,
   up: ArrowUp, down: ArrowDown,
-  lock: Lock, eye: Eye, eyeOff: EyeOff, arrowRight: ArrowRight, play: Play
+  lock: Lock, eye: Eye, eyeOff: EyeOff, arrowRight: ArrowRight, play: Play,
+  monitor: Monitor, window: AppWindow, gear: Settings
 }
 
 export default function Icon({ name, size = 17, className = '', strokeWidth = 1.9 }) {

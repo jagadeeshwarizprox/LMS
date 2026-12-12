@@ -33,10 +33,23 @@ export function AuthProvider({ children }) {
 
   /* the portal is passed so the server can refuse a learner at the staff door and
      the other way round, after the password is checked rather than before */
-  const signIn = async (email, password, portal, remember = true) => {
+  /*
+   * `roles`, when given, is who this sign-in page is for. Staff have one page per role;
+   * a mentor at the admin page is signed straight back out (the session the server just
+   * opened is closed) and the error names their role so the page can point them on.
+   */
+  const signIn = async (email, password, portal, remember = true, roles) => {
     const data = await api.post('/auth/login', {
       email, password, portal, deviceId: deviceId(), deviceLabel: deviceLabel()
     })
+    if (roles && !roles.includes(data.user?.role)) {
+      setToken(data.token, false)
+      try { await api.post('/auth/logout', {}) } catch { /* already gone */ }
+      setToken(null)
+      const err = new Error('This sign-in page is for a different role.')
+      err.wrongDoor = data.user?.role
+      throw err
+    }
     setToken(data.token, remember)
     setUser(data.user)
     return data.user

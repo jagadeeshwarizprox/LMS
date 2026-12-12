@@ -20,6 +20,9 @@ import useDocumentTitle from './hooks/useDocumentTitle'
  */
 const LearnerLogin = lazy(() => import('./pages/LearnerLogin'))
 const StaffLogin = lazy(() => import('./pages/StaffLogin'))
+const MentorLogin = lazy(() => import('./pages/staff/MentorLogin'))
+const AdminLogin = lazy(() => import('./pages/staff/AdminLogin'))
+const SuperAdminLogin = lazy(() => import('./pages/staff/SuperAdminLogin'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
 const ResetPassword = lazy(() => import('./pages/ResetPassword'))
@@ -150,6 +153,30 @@ export default function App() {
           !ready ? <RoadmapSkeleton />
             : user ? <Navigate to={user.mustChangePassword ? '/set-password' : HOME[user.role]} replace />
               : <StaffLogin />
+        }
+      />
+      <Route
+        path="/staff/mentor"
+        element={
+          !ready ? <RoadmapSkeleton />
+            : user ? <Navigate to={user.mustChangePassword ? '/set-password' : HOME[user.role]} replace />
+              : <MentorLogin />
+        }
+      />
+      <Route
+        path="/staff/admin"
+        element={
+          !ready ? <RoadmapSkeleton />
+            : user ? <Navigate to={user.mustChangePassword ? '/set-password' : HOME[user.role]} replace />
+              : <AdminLogin />
+        }
+      />
+      <Route
+        path="/staff/super-admin"
+        element={
+          !ready ? <RoadmapSkeleton />
+            : user ? <Navigate to={user.mustChangePassword ? '/set-password' : HOME[user.role]} replace />
+              : <SuperAdminLogin />
         }
       />
       <Route path="/forgot" element={<ForgotPassword />} />

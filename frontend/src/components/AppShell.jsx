@@ -7,6 +7,7 @@ import Brand from './Brand'
 import SearchBox from './SearchBox'
 import CheckIn from './CheckIn'
 import Icon from './Icon'
+import { DOORS } from './StaffForm'
 import MobileNav from './MobileNav'
 import Avatar from './Avatar'
 
@@ -348,8 +349,8 @@ export default function AppShell({ children }) {
                 className="acct-item danger"
                 onClick={async () => {
                   await signOut()
-                  /* back to the door they came in by */
-                  navigate(user?.role === 'LEARNER' ? '/' : '/staff')
+                  /* back to the door they came in by: staff each have their own */
+                  navigate(user?.role === 'LEARNER' ? '/' : (DOORS[user?.role]?.path || '/staff'))
                 }}
                 role="menuitem"
               >

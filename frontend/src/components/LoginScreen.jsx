@@ -1,16 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
+import ZLogo from './ZLogo'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import '../styles/login.css'
 
 /**
- * The sign-in screen, shared by both doors.
- *
- * Learners sign in at / and staff (mentors, admins, super admins) at /staff. The two
- * look the same now; what differs is the portal sent with the credentials, which the
- * server checks, and where "forgot password" and the switch link go.
+ * The learner sign-in screen (/). Staff have their own pages, one per role, under
+ * /staff (pages/staff); the portal sent with the credentials is what the server checks.
  *
  * The left panel is a picture of the product, not a working view, so it is hidden from
  * screen readers and its wording names no subject (the product must not know what it
@@ -38,7 +36,7 @@ export default function LoginScreen({ portal, forgotTo, switchText, switchLinkTe
   }
 
   return (
-    <div className={`zl ${portal === 'STAFF' ? 'zl-staff' : ''}`}>
+    <div className="zl">
       <section className="zl-hero">
         <div className="zl-rings" aria-hidden="true">
           <span className="zl-ring r1" /><span className="zl-ring r2" />
@@ -73,12 +71,8 @@ export default function LoginScreen({ portal, forgotTo, switchText, switchLinkTe
         <div className="zl-arcs" aria-hidden="true"><span /><span /><span /></div>
 
         <div className="zl-form-wrap">
-          {portal === 'STAFF'
-            ? <h2 className="zl-title">Welcome Team!</h2>
-            : <>
-                <h2 className="zl-title">Welcome Back!</h2>
-                <p className="zl-sub">Continue where your learning journey left off.</p>
-              </>}
+          <h2 className="zl-title">Welcome Back!</h2>
+          <p className="zl-sub">Continue where your learning journey left off.</p>
 
           <form onSubmit={submit} className="zl-form">
             <label className="zl-label" htmlFor="email">Email address</label>
@@ -141,28 +135,6 @@ export default function LoginScreen({ portal, forgotTo, switchText, switchLinkTe
         <footer className="zl-foot">© {new Date().getFullYear()} Zacademy. All rights reserved.</footer>
       </section>
     </div>
-  )
-}
-
-/** The Z tile and the wordmark. */
-function ZLogo() {
-  return (
-    <span className="zl-logo" role="img" aria-label="Zacademy">
-      <svg viewBox="0 0 40 40" aria-hidden="true">
-        <defs>
-          <linearGradient id="zl-g" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#1C4FD8" />
-            <stop offset="1" stopColor="#071F5E" />
-          </linearGradient>
-        </defs>
-        <rect x="1" y="1" width="38" height="38" rx="9" fill="url(#zl-g)"
-          stroke="rgba(255,255,255,.6)" strokeWidth="1.4" />
-        <path d="M11.5 13.5h13.5L12.5 27.5h16" fill="none" stroke="#fff" strokeWidth="4.4"
-          strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="29.6" cy="12.2" r="2.7" fill="#19D9F2" />
-      </svg>
-      <span className="zl-word">academy</span>
-    </span>
   )
 }
 
