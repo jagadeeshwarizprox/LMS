@@ -151,7 +151,9 @@ export default function ModuleDetail() {
         title: `Open ${m.name} before onboarding?`,
         body: 'Learners on any course with this module can study it as soon as the course is '
           + 'given to them, before onboarding is done. It moves to the top of their roadmap, and '
-          + 'the modules after it open once onboarding is done and this module is complete.',
+          + 'the modules after it open once onboarding is done and this module is complete. '
+          + 'Its chapters become videos and attachments only: any test, teach back or '
+          + 'assignment on them is switched off.',
         confirmLabel: 'Open before onboarding'
       })
       if (!ok) return
@@ -159,6 +161,14 @@ export default function ModuleDetail() {
     run(() => api.post(`/super/catalogue/modules/${m.id}/open-before-onboarding`, { on }),
       on ? `${m.name} now opens before onboarding.` : `${m.name} now waits for onboarding.`)
   }
+
+  /* chapters of an open-before-onboarding module that still ask for a test, teach back or
+     assignment (made before the rule, or before the module was switched) */
+  const notVideoOnly = m.openBeforeOnboarding ? m.chapters.filter((c) =>
+    c.test?.enabled || c.teachback?.enabled || c.assignment?.enabled) : []
+  const makeVideoOnly = () =>
+    run(() => api.post(`/super/catalogue/modules/${m.id}/open-before-onboarding`, { on: true }),
+      'Chapters are now videos and attachments only.')
 
   const setChapterPublished = (c, on) =>
     run(() => api.post(`/super/catalogue/chapters/${c.id}/published`, { published: on }),
@@ -229,6 +239,21 @@ export default function ModuleDetail() {
             tone={ready === m.chapters.length && ready > 0 ? 'var(--teal-600)' : undefined} />
         </div>
       </div>
+
+      {notVideoOnly.length > 0 && (
+        <Card
+          title="Make these chapters video-only"
+          note="This module opens before onboarding, so its chapters should have videos and attachments only"
+          className="mb-4"
+          actions={<button className="btn btn-pib btn-sm" onClick={makeVideoOnly}>Make video-only</button>}
+        >
+          <p className="small mb-0">
+            {notVideoOnly.length === 1 ? 'One chapter still has' : `${notVideoOnly.length} chapters still have`}{' '}
+            a test, teach back or assignment switched on: {notVideoOnly.map((c) => c.title).join(', ')}.
+            Until they are switched off, learners cannot complete this module by watching it.
+          </p>
+        </Card>
+      )}
 
       <Card title="Chapters">
         {m.chapters.length === 0 ? (

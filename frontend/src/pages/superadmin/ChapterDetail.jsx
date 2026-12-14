@@ -296,6 +296,9 @@ export default function ChapterDetail() {
   }
 
   const asg = c.assignment
+  /* a module that opens before onboarding is videos and attachments only; the server
+     keeps its chapters' test, teach back and assignment off and refuses to turn them on */
+  const videoOnly = !!m.openBeforeOnboarding
   const topic = c.topics[Math.min(topicAt, Math.max(0, c.topics.length - 1))] || null
   const published = questions.filter((q) => !q.draft).length
 
@@ -417,6 +420,12 @@ export default function ChapterDetail() {
         <div className="wsc ws-r">
           <div className="wsl">Chapter level &middot; covers every topic</div>
 
+          {videoOnly ? (
+            <p className="small muted mb-0">
+              {m.name} opens before onboarding, so this chapter has videos and attachments
+              only: no test, teach back or assignment. Watching every video completes it.
+            </p>
+          ) : (<>
           <a className="asset" href="#chapter-test">
             <div className="ico">TEST</div>
             <div>
@@ -445,9 +454,11 @@ export default function ChapterDetail() {
             </div>
             <span className="go">{asg.enabled ? 'Edit' : 'Add'}</span>
           </a>
+          </>)}
 
           <div className="wsl" style={{ marginTop: 18 }}>Rules for this chapter</div>
           <div style={{ display: 'grid', gap: 9 }}>
+            {!videoOnly && (<>
             <Switch
               checked={c.test.enabled}
               label="Chapter has a test"
@@ -458,6 +469,7 @@ export default function ChapterDetail() {
               label="Assignment must be approved to move on"
               onChange={(v) => saveAssignment({ lockNext: v })}
             />
+            </>)}
             <Switch
               checked={c.active}
               label="Show this chapter in the roadmap"
@@ -486,6 +498,7 @@ export default function ChapterDetail() {
 
       {/* --------------------------------------------------------- the editors */}
       <div id="chapter-assignment" />
+      {!videoOnly && (
       <Card
         title="Assignment"
         note="One upload for the whole chapter, reviewed by the mentor"
@@ -598,6 +611,7 @@ export default function ChapterDetail() {
           </div>
         </div>
       </Card>
+      )}
 
       {/*
         * A mentor reaches this page to set and mark the work, and nothing else.
@@ -607,7 +621,7 @@ export default function ChapterDetail() {
         * The server enforces the same split, and this only stops a mentor being shown
         * controls that would be refused.
         */}
-      {authoring && (
+      {authoring && !videoOnly && (
       <div className="grid g2">
         <div>
           <div id="chapter-test" />

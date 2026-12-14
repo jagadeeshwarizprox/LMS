@@ -221,6 +221,13 @@ public class CatalogueService {
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "No such module."));
         m.setOpenBeforeOnboarding(on);
         CourseModule saved = modules.save(m);
+        /* such a module is videos and attachments only: its chapters ask for nothing else,
+           so watching every video completes it and the next module can open */
+        if (on) {
+            for (Chapter c : chapters.findByModuleIdOrderByPositionAsc(saved.getId())) {
+                if (videoOnly(c)) chapters.save(c);
+            }
+        }
         courseShapeChanged(saved.getId());
         activity.log(null, actorEmail, on ? "MODULE_OPEN_BEFORE_ONBOARDING" : "MODULE_AFTER_ONBOARDING",
                 "module", saved.getName());
@@ -291,6 +298,7 @@ public class CatalogueService {
         c.setModuleId(in.moduleId());
         c.setTitle(in.title());
         c.setSummary(in.summary());
+        if (opensBeforeOnboarding(in.moduleId())) videoOnly(c);
         if (isNew) {
             c.setPosition(chapters.findByModuleIdOrderByPositionAsc(in.moduleId()).size() + 1);
             c.getAssignment().setTitle(in.title() + " assignment");
@@ -309,9 +317,38 @@ public class CatalogueService {
         return saved;
     }
 
+    /*
+     * A module that opens before onboarding is videos and attachments only. Its chapters
+     * carry no test, teach back or assignment, enforced here where those are written, so
+     * every reader of the switches (completion, the roadmap, the chapter page, the next
+     * chapter) sees them off without each having to know the rule.
+     */
+    private boolean opensBeforeOnboarding(String moduleId) {
+        return moduleId != null && modules.findById(moduleId)
+                .map(CourseModule::isOpenBeforeOnboarding).orElse(false);
+    }
+
+    /** Switches all three off. True if anything changed. */
+    private static boolean videoOnly(Chapter c) {
+        boolean changed = c.getTest().isEnabled() || c.getTeachback().isEnabled() || c.getAssignment().isEnabled();
+        c.getTest().setEnabled(false);
+        c.getTeachback().setEnabled(false);
+        c.getAssignment().setEnabled(false);
+        return changed;
+    }
+
+    private void refuseInVideoOnlyModule(Chapter c) {
+        if (opensBeforeOnboarding(c.getModuleId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This module opens before onboarding, so its chapters have videos and attachments only: "
+                    + "no test, teach back or assignment.");
+        }
+    }
+
     /** The test, the assignment and the teach back, saved as one block each. */
     public Chapter saveTest(String chapterId, Chapter.Test in, String actorEmail) {
         Chapter c = chapter(chapterId);
+        if (in.isEnabled()) refuseInVideoOnlyModule(c);
         if (in.getPassMark() < 0 || in.getPassMark() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A pass mark is a percentage.");
         }
@@ -326,6 +363,7 @@ public class CatalogueService {
 
     public Chapter saveAssignment(String chapterId, Chapter.AssignmentSpec in, String actorEmail) {
         Chapter c = chapter(chapterId);
+        if (in.isEnabled()) refuseInVideoOnlyModule(c);
         if (in.isEnabled() && (in.getTitle() == null || in.getTitle().isBlank())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An assignment needs a title.");
         }
@@ -338,6 +376,7 @@ public class CatalogueService {
 
     public Chapter saveTeachback(String chapterId, Chapter.TeachBack in, String actorEmail) {
         Chapter c = chapter(chapterId);
+        if (in.isEnabled()) refuseInVideoOnlyModule(c);
         c.setTeachback(in);
         Chapter saved = chapters.save(c);
         activity.log(null, actorEmail, "SAVE_TEACHBACK", "chapter", c.getTitle());
@@ -577,6 +616,7 @@ public class CatalogueService {
             c.getAssignment().setTitle(line.title() + " assignment");
             c.getAssignment().setBrief("Apply what this chapter covered and submit your work.");
             c.getTeachback().setPrompt("Explain " + line.title().toLowerCase() + " in your own words.");
+            if (opensBeforeOnboarding(moduleId)) videoOnly(c);
             chapters.save(c);
             already.add(line.title().toLowerCase());
             added.add(line.title());
