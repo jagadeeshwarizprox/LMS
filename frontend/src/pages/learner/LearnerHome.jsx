@@ -130,8 +130,8 @@ export default function LearnerHome() {
           title="Finish onboarding"
           note={gates.enforced
             ? (earlyOpen
-              ? 'Start with the module that is already open below. The rest open once all three steps are cleared.'
-              : 'Your roadmap is visible now. Chapters open once all three steps are cleared.')
+              ? 'Start with the module below. The rest of your course appears here once all three steps are cleared.'
+              : 'Your modules appear here once all three steps are cleared.')
             : 'Your course is already open. These are still worth doing, in your own time.'}
           className="mb-4"
         >
@@ -210,7 +210,11 @@ export default function LearnerHome() {
         <Stat value={stats.projectsApproved} label="Projects approved" icon="library" />
       </Grid>
 
-      {roadmap.length === 0 ? (
+      {roadmap.length === 0 && !learner.modulesUnlocked && stats.hasCourse ? (
+        <Empty title="Your modules open after onboarding">
+          Finish the steps above and your course appears here, one module at a time.
+        </Empty>
+      ) : roadmap.length === 0 ? (
         <Empty title="No course assigned yet">
           Either your track has not been set on your record, or the course you are on has
           not been published yet. The admin team can sort out both.

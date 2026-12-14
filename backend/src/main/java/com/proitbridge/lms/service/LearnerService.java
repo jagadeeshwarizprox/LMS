@@ -122,7 +122,7 @@ public class LearnerService {
         out.put("learner", learnerView(l, u));
         out.put("gates", gates(l));
         out.put("features", featureService.resolve(l));
-        out.put("roadmap", roadmap(l));
+        out.put("roadmap", roadmap(l, true));
         out.put("stats", stats(l));
         out.put("prereqVideo", prereqVideo());
         /* started and not finished, so the roadmap can offer it back */
@@ -237,7 +237,17 @@ public class LearnerService {
         }
     }
 
+    /** The whole course, locked or not: what mentors and the rules read. */
     public List<Map<String, Object>> roadmap(Learner l) {
+        return roadmap(l, false);
+    }
+
+    /**
+     * The course as a learner sees it. hideUntilOnboarded: while onboarding still blocks
+     * the course, only modules that open before onboarding are listed at all; the rest
+     * appear, after them, once onboarding is done.
+     */
+    public List<Map<String, Object>> roadmap(Learner l, boolean hideUntilOnboarded) {
         Bundle bundle = publishedCourseFor(l);
         if (bundle == null) return List.of();
         Map<String, Progress> byChapter = progress.findByLearnerId(l.getId()).stream()
@@ -252,6 +262,8 @@ public class LearnerService {
             String moduleId = t.getId();
             /* a module still being written is not on anybody's roadmap */
             if (!t.isPublished()) continue;
+            /* before onboarding, the learner is shown only what they can study now */
+            if (hideUntilOnboarded && !gatesCleared && !t.isOpenBeforeOnboarding()) continue;
             List<Chapter> chs = chapters.findByModuleIdOrderByPositionAsc(moduleId).stream()
                     .filter(Chapter::isPublished)
                     .toList();
