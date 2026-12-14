@@ -145,6 +145,21 @@ export default function ModuleDetail() {
       on ? 'Module released to learners.' : 'Module pulled back to draft.')
   }
 
+  const setOpenBeforeOnboarding = async (on) => {
+    if (on) {
+      const ok = await ask({
+        title: `Open ${m.name} before onboarding?`,
+        body: 'Learners on any course with this module can study it as soon as the course is '
+          + 'given to them, before onboarding is done. It moves to the top of their roadmap, and '
+          + 'the modules after it open once onboarding is done and this module is complete.',
+        confirmLabel: 'Open before onboarding'
+      })
+      if (!ok) return
+    }
+    run(() => api.post(`/super/catalogue/modules/${m.id}/open-before-onboarding`, { on }),
+      on ? `${m.name} now opens before onboarding.` : `${m.name} now waits for onboarding.`)
+  }
+
   const setChapterPublished = (c, on) =>
     run(() => api.post(`/super/catalogue/chapters/${c.id}/published`, { published: on }),
       on ? `${c.title} released.` : `${c.title} pulled back to draft.`)
@@ -193,6 +208,10 @@ export default function ModuleDetail() {
             : <Tag kind="wait">Draft, not visible</Tag>}
           <button className="btn btn-quiet" onClick={() => setModulePublished(!m.published)}>
             {m.published ? 'Pull back to draft' : 'Release to learners'}
+          </button>
+          {m.openBeforeOnboarding && <Tag kind="ok">Opens before onboarding</Tag>}
+          <button className="btn btn-quiet" onClick={() => setOpenBeforeOnboarding(!m.openBeforeOnboarding)}>
+            {m.openBeforeOnboarding ? 'Wait for onboarding' : 'Open before onboarding'}
           </button>
           <button className="btn btn-pib" onClick={addChapter}>New chapter</button>
         </>

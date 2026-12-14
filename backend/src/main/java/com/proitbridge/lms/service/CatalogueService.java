@@ -215,6 +215,18 @@ public class CatalogueService {
         return saved;
     }
 
+    /** Open before onboarding, or not. Changes the order learners meet modules in, so stale. */
+    public CourseModule setModuleOpenBeforeOnboarding(String moduleId, boolean on, String actorEmail) {
+        CourseModule m = modules.findById(moduleId).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "No such module."));
+        m.setOpenBeforeOnboarding(on);
+        CourseModule saved = modules.save(m);
+        courseShapeChanged(saved.getId());
+        activity.log(null, actorEmail, on ? "MODULE_OPEN_BEFORE_ONBOARDING" : "MODULE_AFTER_ONBOARDING",
+                "module", saved.getName());
+        return saved;
+    }
+
     public Chapter setChapterPublished(String chapterId, boolean on, String actorEmail) {
         Chapter c = chapters.findById(chapterId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "No such chapter."));
@@ -902,6 +914,7 @@ public class CatalogueService {
             row.put("position", m.getPosition());
             row.put("active", m.isActive());
             row.put("published", m.isPublished());
+            row.put("openBeforeOnboarding", m.isOpenBeforeOnboarding());
             row.put("publishedChapters", chapterRows.stream()
                     .filter(c -> Boolean.TRUE.equals(c.get("published"))).count());
             row.put("chapters", chapterRows);

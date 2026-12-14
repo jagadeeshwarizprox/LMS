@@ -67,6 +67,26 @@ export default function CourseDetail() {
     setModules(ids)
   }
 
+  /*
+   * The order learners meet modules in: any that open before onboarding first, then the
+   * rest in the order the Modules page lists them. tree.modules arrives in that order.
+   */
+  const arranged = [
+    ...tree.modules.filter((m) => m.openBeforeOnboarding && b.moduleIds.includes(m.id)),
+    ...tree.modules.filter((m) => !m.openBeforeOnboarding && b.moduleIds.includes(m.id))
+  ].map((m) => m.id)
+  const inOrder = arranged.length === b.moduleIds.length && arranged.every((x, i) => x === b.moduleIds[i])
+
+  const arrange = async () => {
+    const ok = await ask({
+      title: `Arrange ${b.name} by module order?`,
+      body: 'Modules that open before onboarding go first, then the rest in the order of the '
+        + 'Modules page. Nothing is added or removed.',
+      confirmLabel: 'Arrange'
+    })
+    if (ok) setModules(arranged)
+  }
+
   const edit = async () => {
     const r = await ask({
       title: `Edit ${b.name}`,
@@ -182,7 +202,15 @@ export default function CourseDetail() {
 
       <div className="row g-3">
         <div className="col-lg-7">
-        <Card title="Modules in this course">
+        <Card
+          title="Modules in this course"
+          actions={inside.length > 1 && (
+            <button className="btn btn-quiet btn-sm" disabled={inOrder} onClick={arrange}
+              title={inOrder ? 'Already in module order' : undefined}>
+              Arrange by module order
+            </button>
+          )}
+        >
           {inside.length === 0 ? (
             <Empty title="No modules yet">Tick modules on the right and add them.</Empty>
           ) : (
@@ -192,7 +220,10 @@ export default function CourseDetail() {
                   <tr key={m.id}>
                     <td style={{ width: 46 }}><span className="code">{String(i + 1).padStart(2, '0')}</span></td>
                     <td>
-                      <div className="fw-semibold">{m.name}</div>
+                      <div className="fw-semibold">
+                        {m.name}
+                        {m.openBeforeOnboarding && <> <Tag kind="ok">Opens before onboarding</Tag></>}
+                      </div>
                       <div className="text-muted small">{m.chapters.length} chapters &middot; {m.topics} topics</div>
                     </td>
                     <td style={{ width: 110 }}>

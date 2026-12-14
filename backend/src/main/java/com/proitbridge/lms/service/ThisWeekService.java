@@ -70,14 +70,19 @@ public class ThisWeekService {
         if (!l.modulesUnlocked()) {
             out.put("headline", "Finish onboarding and your roadmap opens.");
             out.put("nextAction", Map.of("label", "Go to onboarding", "to", "/learn"));
-            out.put("items", List.of());
+            /* a module that opens before onboarding is the one thing they can study now */
+            Map<String, Object> early = nextChapter(l, true);
+            out.put("items", early == null ? List.of() : List.of(Map.of("kind", "CHAPTER",
+                    "title", early.get("title"),
+                    "detail", early.get("module") + " · " + early.get("durationMin") + " minutes",
+                    "to", "/learn/chapter/" + early.get("id"), "cta", "Continue")));
             return out;
         }
 
         List<Map<String, Object>> items = new ArrayList<>();
 
         /* the single next thing to watch */
-        Map<String, Object> next = nextChapter(l);
+        Map<String, Object> next = nextChapter(l, false);
         if (next != null) {
             items.add(Map.of("kind", "CHAPTER", "title", next.get("title"),
                     "detail", next.get("module") + " \u00b7 " + next.get("durationMin") + " minutes",
@@ -144,16 +149,24 @@ public class ThisWeekService {
         return "Here is what today looks like.";
     }
 
-    /** The first chapter that is open and not finished. */
-    private Map<String, Object> nextChapter(Learner l) {
+    /**
+     * The first chapter not yet done, walking the course in roadmap order (modules that
+     * open before onboarding first). earlyOnly: only those modules, for a learner still
+     * onboarding.
+     */
+    private Map<String, Object> nextChapter(Learner l, boolean earlyOnly) {
         Bundle b = l.getBundleId() == null ? null : bundles.findById(l.getBundleId()).orElse(null);
         if (b == null) return null;
         Map<String, Progress> byChapter = new HashMap<>();
         progress.findByLearnerId(l.getId()).forEach(p -> byChapter.put(p.getChapterId(), p));
 
-        for (String moduleId : b.getModuleIds()) {
+        for (CourseModule mod : learnerService.roadmapModules(b)) {
+            if (earlyOnly && !mod.isOpenBeforeOnboarding()) continue;
+            if (earlyOnly && !mod.isPublished()) continue;
+            String moduleId = mod.getId();
             if (l.getFastForwardTopicIds().contains(moduleId)) continue;   // marked review only
             for (Chapter c : chapters.findByModuleIdOrderByPositionAsc(moduleId)) {
+                if (earlyOnly && !c.isPublished()) continue;
                 Progress p = byChapter.get(c.getId());
                 boolean done = p != null && p.isWatched()
                         && (!c.getTest().isEnabled() || p.getQuizScore() != null)
@@ -162,7 +175,7 @@ public class ThisWeekService {
                     return Map.of("id", c.getId(), "title", c.getTitle(),
                             "durationMin", topics.findByChapterIdOrderByPositionAsc(c.getId())
                                     .stream().mapToInt(Topic::getDurationMin).sum(),
-                            "module", modules.findById(moduleId).map(CourseModule::getName).orElse(""));
+                            "module", mod.getName() == null ? "" : mod.getName());
                 }
             }
         }

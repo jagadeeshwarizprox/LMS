@@ -163,7 +163,6 @@ public class VideoAccessService {
                         ? null : "This induction belongs to another batch.";
             }
             case "TOPIC" -> {
-                if (!l.modulesUnlocked()) return "Finish onboarding to open your modules.";
                 /* by the videoRef index. A video attached as a topic resource is gated as
                    the topic it sits on, found through the resource's own videoRef index */
                 Topic tp = topics.findFirstByVideoRef(v.getId())
@@ -171,7 +170,13 @@ public class VideoAccessService {
                                 .map(Resource::getTopicId).filter(Objects::nonNull)
                                 .flatMap(topics::findById))
                         .orElse(null);
-                if (tp == null) return null;
+                if (tp == null) {
+                    return l.modulesUnlocked() ? null : "Finish onboarding to open your modules.";
+                }
+                /* onboarding, unless the topic's module is one that opens before it */
+                if (!l.modulesUnlocked() && !openBeforeOnboarding(tp.getModuleId())) {
+                    return "Finish onboarding to open your modules.";
+                }
                 Bundle b = l.getBundleId() == null ? null : bundles.findById(l.getBundleId()).orElse(null);
                 if (b == null || !b.getModuleIds().contains(tp.getModuleId())) {
                     return "This topic is not part of your course.";
@@ -204,6 +209,14 @@ public class VideoAccessService {
             }
             default -> { return null; }
         }
+    }
+
+    /** Whether this module opens before onboarding. Read through the template, by id. */
+    private boolean openBeforeOnboarding(String moduleId) {
+        if (moduleId == null) return false;
+        CourseModule m = mongo.findOne(org.springframework.data.mongodb.core.query.Query.query(
+                Criteria.where("_id").is(moduleId)), CourseModule.class);
+        return m != null && m.isOpenBeforeOnboarding();
     }
 
     private boolean chapterLocked(Learner l, Chapter c) {

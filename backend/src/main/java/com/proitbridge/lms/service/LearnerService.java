@@ -199,6 +199,44 @@ public class LearnerService {
         return bundles.findById(l.getBundleId()).filter(Bundle::isPublished).orElse(null);
     }
 
+    /**
+     * A course's modules in the order a learner meets them: those open before onboarding
+     * first, then the rest as the course lists them. One read for all of them.
+     *
+     * The course's own list is left alone; this is only the order it is walked in, so a
+     * course whose prerequisites module was added last still puts it first for learners.
+     */
+    public List<CourseModule> roadmapModules(Bundle bundle) {
+        if (bundle == null || bundle.getModuleIds() == null || bundle.getModuleIds().isEmpty()) return List.of();
+        Map<String, CourseModule> byId = new HashMap<>();
+        modules.findAllById(bundle.getModuleIds()).forEach(m -> byId.put(m.getId(), m));
+        List<CourseModule> early = new ArrayList<>();
+        List<CourseModule> rest = new ArrayList<>();
+        for (String id : new LinkedHashSet<>(bundle.getModuleIds())) {
+            CourseModule m = byId.get(id);
+            if (m == null) continue;
+            (m.isOpenBeforeOnboarding() ? early : rest).add(m);
+        }
+        early.addAll(rest);
+        return early;
+    }
+
+    /**
+     * Whether onboarding stands between this learner and this module: true when the gates
+     * are still open and the module is not one that opens before them.
+     */
+    private boolean onboardingBlocks(Learner l, CourseModule m) {
+        return !l.modulesUnlocked(inductionCounts(l)) && (m == null || !m.isOpenBeforeOnboarding());
+    }
+
+    private void requireOnboardingFor(Learner l, Chapter c) {
+        CourseModule m = c.getModuleId() == null ? null : moduleRepo.findById(c.getModuleId()).orElse(null);
+        if (onboardingBlocks(l, m)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Finish onboarding to open your modules.");
+        }
+    }
+
     public List<Map<String, Object>> roadmap(Learner l) {
         Bundle bundle = publishedCourseFor(l);
         if (bundle == null) return List.of();
@@ -206,17 +244,19 @@ public class LearnerService {
                 .collect(Collectors.toMap(Progress::getChapterId, p -> p, (a, b) -> a));
         boolean gatesCleared = l.modulesUnlocked(inductionCounts(l));
         boolean previousComplete = true;
+        String previousName = null;     // the first module not yet complete, which holds the rest
+        String lastName = null;         // the module just before this one
         List<Map<String, Object>> out = new ArrayList<>();
 
-        for (String moduleId : bundle.getModuleIds()) {
-            CourseModule t = modules.findById(moduleId).orElse(null);
-            if (t == null) continue;
+        for (CourseModule t : roadmapModules(bundle)) {
+            String moduleId = t.getId();
             /* a module still being written is not on anybody's roadmap */
             if (!t.isPublished()) continue;
             List<Chapter> chs = chapters.findByModuleIdOrderByPositionAsc(moduleId).stream()
                     .filter(Chapter::isPublished)
                     .toList();
-            boolean moduleOpen = gatesCleared && previousComplete;
+            boolean gateOk = gatesCleared || t.isOpenBeforeOnboarding();
+            boolean moduleOpen = gateOk && previousComplete;
             int done = 0;
             List<Map<String, Object>> chapterViews = new ArrayList<>();
             boolean prevChapterDone = true;
@@ -272,11 +312,19 @@ public class LearnerService {
             tv.put("chapters", chapterViews);
             tv.put("total", chs.size());
             tv.put("done", done);
+            tv.put("openBeforeOnboarding", t.isOpenBeforeOnboarding());
             tv.put("locked", !moduleOpen);
-            tv.put("lockReason", !gatesCleared ? "Finish onboarding to open your modules."
-                    : (!previousComplete ? "Opens when the module before it is complete." : null));
+            tv.put("lockReason", !gateOk ? "Finish onboarding to open your modules."
+                    : (!previousComplete
+                        ? (previousName != null && previousName.equals(lastName)
+                            ? "Opens when " + previousName + " is complete."
+                            : "Opens when the module before it is complete.")
+                        : null));
             out.add(tv);
-            previousComplete = previousComplete && !chs.isEmpty() && done == chs.size();
+            boolean thisComplete = !chs.isEmpty() && done == chs.size();
+            if (previousComplete && !thisComplete) previousName = t.getName();
+            previousComplete = previousComplete && thisComplete;
+            lastName = t.getName();
         }
         return out;
     }
@@ -613,7 +661,6 @@ public class LearnerService {
     public boolean canOpenChapter(String userId, String chapterId) {
         Learner l = learners.findByUserId(userId).orElse(null);
         if (l == null || chapterId == null) return false;
-        if (!l.modulesUnlocked(inductionCounts(l))) return false;
         Chapter c = chapters.findById(chapterId).orElse(null);
         if (c == null || c.getModuleId() == null) return false;
         /*
@@ -622,9 +669,10 @@ public class LearnerService {
          * by a learner who kept the link from before it was pulled back.
          */
         if (!c.isPublished()) return false;
-        if (!moduleRepo.findById(c.getModuleId()).map(CourseModule::isPublished).orElse(false)) {
-            return false;
-        }
+        CourseModule mod = moduleRepo.findById(c.getModuleId()).orElse(null);
+        if (mod == null || !mod.isPublished()) return false;
+        /* onboarding, unless this module is one that opens before it */
+        if (onboardingBlocks(l, mod)) return false;
         Bundle b = publishedCourseFor(l);
         return b != null && b.getModuleIds() != null && b.getModuleIds().contains(c.getModuleId());
     }
@@ -637,10 +685,8 @@ public class LearnerService {
      * the learner's course, unpublished, or before onboarding was done.
      */
     private void requireOpenable(Learner l, String userId, String chapterId) {
-        if (!l.modulesUnlocked(inductionCounts(l))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Finish onboarding to open your modules.");
-        }
+        Chapter c = chapterId == null ? null : chapters.findById(chapterId).orElse(null);
+        if (c != null) requireOnboardingFor(l, c);
         if (!canOpenChapter(userId, chapterId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found.");
         }
@@ -661,10 +707,7 @@ public class LearnerService {
         Learner l = require(userId);
         Chapter c = chapters.findById(chapterId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found."));
-        if (!l.modulesUnlocked(inductionCounts(l))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Finish onboarding to open your modules.");
-        }
+        requireOnboardingFor(l, c);
         if (!canOpenChapter(userId, chapterId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found.");
         }
@@ -795,12 +838,9 @@ public class LearnerService {
         Learner l = require(userId);
         Topic t = topics.findById(topicId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Topic not found."));
-        if (!l.modulesUnlocked(inductionCounts(l))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Finish onboarding to open your modules.");
-        }
         Chapter c = chapters.findById(t.getChapterId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found."));
+        requireOnboardingFor(l, c);
         Progress p = progressFor(l, c);
         requireEarlierTopicsWatched(c, p, topicId);
 

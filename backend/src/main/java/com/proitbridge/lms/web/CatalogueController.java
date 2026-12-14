@@ -47,6 +47,11 @@ public class CatalogueController {
         return catalogue.setModulePublished(id, !Boolean.FALSE.equals(body.get("published")), actor());
     }
 
+    @PostMapping("/modules/{id}/open-before-onboarding")
+    public CourseModule openBeforeOnboarding(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        return catalogue.setModuleOpenBeforeOnboarding(id, Boolean.TRUE.equals(body.get("on")), actor());
+    }
+
     @PostMapping("/chapters/{id}/published")
     public Chapter publishChapter(@PathVariable String id, @RequestBody Map<String, Object> body) {
         return catalogue.setChapterPublished(id, !Boolean.FALSE.equals(body.get("published")), actor());

@@ -25,8 +25,19 @@ public class CourseModule {
      */
     private boolean published = true;
 
+    /*
+     * Open before onboarding: a learner given a course containing this module can study
+     * it while their onboarding gates are still open. Meant for material they should
+     * have watched before the onboarding call. Every other module still waits for the
+     * gates, and a module with this on always comes first on the roadmap, so the ones
+     * after it open only once it is complete. Off unless a super admin turns it on.
+     */
+    private boolean openBeforeOnboarding;
+
     public boolean isPublished() { return published; }
     public void setPublished(boolean published) { this.published = published; }
+    public boolean isOpenBeforeOnboarding() { return openBeforeOnboarding; }
+    public void setOpenBeforeOnboarding(boolean openBeforeOnboarding) { this.openBeforeOnboarding = openBeforeOnboarding; }
 
     public String getCode() { return code; }
     public void setCode(String code) { this.code = code; }

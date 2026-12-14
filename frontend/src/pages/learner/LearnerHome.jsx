@@ -108,6 +108,9 @@ export default function LearnerHome() {
     )
   }
 
+  /* a module that opens before onboarding, open right now: something to study already */
+  const earlyOpen = (roadmap || []).some((m) => m.openBeforeOnboarding && !m.locked)
+
   const openChapter = (ch, moduleLocked) => {
     if (moduleLocked || ch.locked) {
       toast.push('That chapter is not open yet.', 'bad')
@@ -126,7 +129,9 @@ export default function LearnerHome() {
         <Card
           title="Finish onboarding"
           note={gates.enforced
-            ? 'Your roadmap is visible now. Chapters open once all three steps are cleared.'
+            ? (earlyOpen
+              ? 'Start with the module that is already open below. The rest open once all three steps are cleared.'
+              : 'Your roadmap is visible now. Chapters open once all three steps are cleared.')
             : 'Your course is already open. These are still worth doing, in your own time.'}
           className="mb-4"
         >
@@ -184,7 +189,7 @@ export default function LearnerHome() {
         </div>
       )}
 
-      {learner.modulesUnlocked && <ThisWeek />}
+      {(learner.modulesUnlocked || earlyOpen) && <ThisWeek />}
       {learner.modulesUnlocked && <ContinueWatching items={continueWatching} />}
       {!learner.modulesUnlocked && (
         <FaqBlock placement="GATES" track={learner.trackType} title="Why is this locked" />
