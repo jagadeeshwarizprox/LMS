@@ -13,3 +13,5 @@ override.tf.json
 # atlas/backend.hcl names the state bucket; the .example stays committed
 atlas/backend.hcl
 # image.auto.tfvars IS committed on purpose: it records the image tag each environment runs
+# a plan waiting for approval (scripts/windows/roll-api.ps1 -PlanOnly)
+roll.pending.json
