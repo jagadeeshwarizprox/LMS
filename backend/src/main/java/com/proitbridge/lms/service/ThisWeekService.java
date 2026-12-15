@@ -197,11 +197,13 @@ public class ThisWeekService {
                 if (!c.isPublished()) continue;
                 Progress p = byChapter.get(c.getId());
                 /* a prerequisites chapter is its videos only, whatever switches it carries */
-                boolean videoOnly = mod.isOpenBeforeOnboarding();
+                /* prerequisites, and every chapter in any-order mode: videos plus
+                   "Mark as completed"; otherwise the step by step rule */
+                boolean markRule = mod.isOpenBeforeOnboarding() || GatePolicy.anyOrder();
                 boolean done = p != null && p.isWatched()
-                        && (!videoOnly || p.getMarkedCompleteAt() != null)
-                        && (videoOnly || !c.getTest().isEnabled() || p.getQuizScore() != null)
-                        && (videoOnly || !c.getAssignment().isEnabled() || "APPROVED".equals(p.getTaskStatus()));
+                        && (!markRule || p.getMarkedCompleteAt() != null)
+                        && (markRule || !c.getTest().isEnabled() || p.getQuizScore() != null)
+                        && (markRule || !c.getAssignment().isEnabled() || "APPROVED".equals(p.getTaskStatus()));
                 if (!done) {
                     return Map.of("id", c.getId(), "title", c.getTitle(),
                             "durationMin", topics.findByChapterIdOrderByPositionAsc(c.getId())

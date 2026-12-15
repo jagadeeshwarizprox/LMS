@@ -31,4 +31,16 @@ public final class GatePolicy {
     public static boolean onboardingRequired() { return onboardingRequired; }
 
     public static void setOnboardingRequired(boolean required) { onboardingRequired = required; }
+
+    /*
+     * "Learning order": true (the setting's default) opens every module, chapter and video
+     * of the course at once once onboarding is done, and a chapter completes on its videos
+     * plus the learner's "Mark as completed"; test, teach back and assignment are there to
+     * do but hold nothing up. False is the older step by step order.
+     */
+    private static volatile boolean anyOrder = true;
+
+    public static boolean anyOrder() { return anyOrder; }
+
+    public static void setAnyOrder(boolean on) { anyOrder = on; }
 }

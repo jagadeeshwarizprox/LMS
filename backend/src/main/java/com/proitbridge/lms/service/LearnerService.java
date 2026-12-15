@@ -268,9 +268,18 @@ public class LearnerService {
                     .filter(Chapter::isPublished)
                     .toList();
             boolean gateOk = gatesCleared || t.isOpenBeforeOnboarding();
-            boolean moduleOpen = gateOk && previousComplete;
-            /* a prerequisites module: every video open at once, in any order */
-            boolean freeOrder = t.isOpenBeforeOnboarding();
+            /* prerequisites module: videos and attachments only, test, teach back and
+               assignment never shown */
+            boolean prereq = t.isOpenBeforeOnboarding();
+            /*
+             * "Learning order: any order" (the default): once onboarding is done every
+             * module, chapter and video is open, and a chapter completes on its videos plus
+             * "Mark as completed". A prerequisites module always works that way. With the
+             * setting off, modules, chapters and videos open one after another as before.
+             */
+            boolean anyOrder = GatePolicy.anyOrder();
+            boolean freeOrder = prereq || anyOrder;
+            boolean moduleOpen = gateOk && (anyOrder || previousComplete);
             int done = 0;
             List<Map<String, Object>> chapterViews = new ArrayList<>();
             boolean prevChapterDone = true;
@@ -278,7 +287,7 @@ public class LearnerService {
                 Progress p = byChapter.get(c.getId());
                 List<Topic> ts = topics.findByChapterIdOrderByPositionAsc(c.getId()).stream()
                         .filter(Topic::isActive).toList();
-                boolean complete = chapterComplete(c, p, ts, freeOrder);
+                boolean complete = chapterComplete(c, p, ts, prereq, freeOrder);
                 if (complete) done++;
 
                 /* topics inside a chapter open in order too, but only against each
@@ -307,9 +316,11 @@ public class LearnerService {
                 cv.put("topicsWatched", p == null ? 0 : (int) ts.stream()
                         .filter(x -> p.getWatchedTopicIds().contains(x.getId())).count());
                 cv.put("watched", p != null && p.isWatched());
-                cv.put("hasTest", !freeOrder && c.getTest().isEnabled());
-                cv.put("hasTeachback", !freeOrder && c.getTeachback().isEnabled());
-                cv.put("hasAssignment", !freeOrder && c.getAssignment().isEnabled());
+                cv.put("hasTest", !prereq && c.getTest().isEnabled());
+                cv.put("hasTeachback", !prereq && c.getTeachback().isEnabled());
+                cv.put("hasAssignment", !prereq && c.getAssignment().isEnabled());
+                /* complete on videos plus "Mark as completed" */
+                cv.put("markRule", freeOrder);
                 cv.put("quizScore", p == null ? null : p.getQuizScore());
                 cv.put("conceptCheckScore", p == null ? null : p.getConceptCheckScore());
                 cv.put("taskStatus", p == null ? "NOT_STARTED" : p.getTaskStatus());
@@ -333,7 +344,7 @@ public class LearnerService {
             tv.put("openBeforeOnboarding", t.isOpenBeforeOnboarding());
             tv.put("locked", !moduleOpen);
             tv.put("lockReason", !gateOk ? "Finish onboarding to open your modules."
-                    : (!previousComplete
+                    : (!anyOrder && !previousComplete
                         ? (previousName != null && previousName.equals(lastName)
                             ? "Opens when " + previousName + " is complete."
                             : "Opens when the module before it is complete.")
@@ -352,18 +363,19 @@ public class LearnerService {
      * that are switched on have been done. A chapter with no topics is never finished,
      * because an empty chapter is a content gap, not a free pass.
      */
-    private boolean chapterComplete(Chapter c, Progress p, List<Topic> ts, boolean videoOnly) {
+    private boolean chapterComplete(Chapter c, Progress p, List<Topic> ts, boolean videoOnly,
+                                    boolean markRule) {
         /*
-         * In a prerequisites module a chapter is its videos and nothing else, whatever
-         * switches its stored record still carries: a test left on there used to hold every
-         * chapter after it shut although each video had been watched. A chapter in such a
-         * module with nothing to watch does not hold the module up either.
+         * Any order (the default) and prerequisites: every video watched and the learner's
+         * "Mark as completed". The test, teach back and assignment are recorded but do not
+         * decide it. A chapter with nothing to watch holds nothing up.
          */
-        if (videoOnly) {
+        if (markRule || videoOnly) {
             if (ts.isEmpty()) return true;
             if (p == null || p.getMarkedCompleteAt() == null) return false;
             return ts.stream().allMatch(t -> p.getWatchedTopicIds().contains(t.getId()));
         }
+        /* step by step order (the setting off): videos, then whichever of the three are on */
         if (p == null || ts.isEmpty()) return false;
         for (Topic t : ts) {
             if (!p.getWatchedTopicIds().contains(t.getId())) return false;
@@ -726,6 +738,11 @@ public class LearnerService {
      * attachments only, every one open at once, watched in any order.
      */
     private boolean freeOrder(Chapter c) {
+        return GatePolicy.anyOrder() || prereqChapter(c);
+    }
+
+    /** A chapter of a prerequisites module (one that opens before onboarding). */
+    private boolean prereqChapter(Chapter c) {
         return c.getModuleId() != null && moduleRepo.findById(c.getModuleId())
                 .map(CourseModule::isOpenBeforeOnboarding).orElse(false);
     }
@@ -753,7 +770,8 @@ public class LearnerService {
         Progress p = progressFor(l, c);
         List<Topic> ts = topics.findByChapterIdOrderByPositionAsc(chapterId).stream()
                 .filter(Topic::isActive).toList();
-        boolean videoOnly = freeOrder(c);
+        boolean videoOnly = prereqChapter(c);
+        boolean markRule = freeOrder(c);
         boolean testOn = !videoOnly && c.getTest().isEnabled();
         boolean teachOn = !videoOnly && c.getTeachback().isEnabled();
         boolean taskOn = !videoOnly && c.getAssignment().isEnabled();
@@ -775,6 +793,8 @@ public class LearnerService {
         chapterView.put("hasConceptCheck", teachOn);
         chapterView.put("hasTask", taskOn);
         chapterView.put("videoOnly", videoOnly);
+        /* complete on every video watched plus "Mark as completed" */
+        chapterView.put("markRule", markRule);
         chapterView.put("markedCompleteAt", p.getMarkedCompleteAt());
         /* the next chapter of the same module, so a prerequisites video can roll on into
            the next one when it ends */
@@ -833,7 +853,7 @@ public class LearnerService {
             item.put("codeRunner", t.getCodeRunner());
             item.put("watched", seen);
             item.put("resources", resourceService.countFor(t.getId()));
-            item.put("locked", !videoOnly && !prevDone);
+            item.put("locked", !markRule && !prevDone);
             topicViews.add(item);
             prevDone = seen;
         }
@@ -1101,9 +1121,11 @@ public class LearnerService {
     }
 
     /**
-     * "Mark as completed" on a prerequisites chapter.
+     * "Mark as completed" on a chapter.
      *
-     * Only there: elsewhere a chapter completes on its test, teach back and task. Every
+     * Every chapter in any-order mode (the default) and every prerequisites chapter; with
+     * the step by step order on, other chapters complete on their test, teach back and
+     * task instead. Every
      * video has to be watched first, which markWatched has already checked against the
      * recorded playback, so the button cannot stand in for watching.
      */
@@ -1114,7 +1136,7 @@ public class LearnerService {
         requireOpenable(l, userId, chapterId);
         if (!freeOrder(c)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "This chapter completes through its own steps, not by marking it.");
+                    "This chapter completes through its test, teach back and assignment, not by marking it.");
         }
         Progress p = progressFor(l, c);
         List<Topic> ts = topics.findByChapterIdOrderByPositionAsc(chapterId).stream()

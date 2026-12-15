@@ -111,6 +111,11 @@ export default function LearnerHome() {
   /* a module that opens before onboarding, open right now: something to study already */
   const earlyOpen = (roadmap || []).some((m) => m.openBeforeOnboarding && !m.locked)
 
+  /* the step by step order is on when a course chapter completes without the learner
+     marking it (any order, the default, and prerequisites both mark) */
+  const stepOrder = (roadmap || []).some((m) => !m.openBeforeOnboarding
+    && (m.chapters || []).some((ch) => !ch.markRule))
+
   const openChapter = (ch, moduleLocked) => {
     if (moduleLocked || ch.locked) {
       toast.push('That chapter is not open yet.', 'bad')
@@ -122,7 +127,9 @@ export default function LearnerHome() {
   return (
     <Page
       title="My roadmap"
-      lede="Work down it in order. A chapter opens once the one before it is done."
+      lede={stepOrder
+        ? 'Work down it in order. A chapter opens once the one before it is done.'
+        : 'Open any module, chapter or video, in any order. Watch every video in a chapter, then mark it completed.'}
       actions={<TrackTag type={learner.trackType} />}
     >
       {!gates.allDone && (
@@ -253,12 +260,27 @@ export default function LearnerHome() {
                     </span>
                   )}
                 </span>
-                {m.openBeforeOnboarding ? (
-                  /* prerequisites: videos only, so only watched and marked completed */
+                {ch.markRule ? (
+                  /* watched and marked completed decide it; the test, teach back and task
+                     are shown where the chapter has them, as optional extras */
                   <span className="marks">
                     <Pip id={`${ch.id}:w`} state={ch.watched ? 'on' : ''} title="Watched" />
                     <Pip id={`${ch.id}:c`} state={ch.complete ? 'on' : ch.needsMark ? 'part' : ''}
                       title="Marked as completed" />
+                    {ch.hasTest && (
+                      <Pip id={`${ch.id}:q`} state={ch.quizScore != null ? 'on' : ''} title="Test (optional)" />
+                    )}
+                    {ch.hasTeachback && (
+                      <Pip id={`${ch.id}:t`} state={ch.conceptCheckScore != null ? 'on' : ''}
+                        title="Teach back (optional)" />
+                    )}
+                    {ch.hasAssignment && (
+                      <Pip
+                        id={`${ch.id}:a`}
+                        state={ch.taskStatus === 'APPROVED' ? 'on' : ch.taskStatus === 'SUBMITTED' ? 'part' : ''}
+                        title="Task (optional)"
+                      />
+                    )}
                   </span>
                 ) : (
                   <span className="marks">

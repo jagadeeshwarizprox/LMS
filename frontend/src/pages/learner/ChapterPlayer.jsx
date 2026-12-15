@@ -147,11 +147,10 @@ export default function ChapterPlayer() {
     const next = topics[i + 1]
     if (next) { await openTopicPlayer(next.id, true); return }
     setOpenTopic(null)
-    const after = ['test', 'teach', 'task'].find((k) => hasStep[k])
-    if (after) { setStep(after); return }
-    /* prerequisites: back to the chapter, where "Mark as completed" waits; pressing it
-       is what completes the chapter and rolls on into the next one's video */
-    if (chapter.videoOnly) {
+    /* any order (the default) and prerequisites: back to the chapter, where "Mark as
+       completed" waits; pressing it completes the chapter and rolls on into the next
+       one's video. The test, teach back and assignment stay in their tabs, optional. */
+    if (chapter.markRule) {
       for (let tries = 0; tries < 8; tries++) {
         const fresh = await api.get(`/learner/chapters/${id}`).catch(() => null)
         if (fresh?.chapter) setData(fresh)
@@ -160,6 +159,9 @@ export default function ChapterPlayer() {
       }
       return
     }
+    /* step by step order: on to whichever of the test, teach back and task it has */
+    const after = ['test', 'teach', 'task'].find((k) => hasStep[k])
+    if (after) { setStep(after); return }
     /* the player marks the topic watched just as it ends, so give that a moment to land
        before leaving; if the server still has a topic unwatched, stay on the list */
     for (let tries = 0; tries < 8; tries++) {
@@ -195,7 +197,8 @@ export default function ChapterPlayer() {
     } finally { setBusy(null) }
   }
 
-  const markCard = chapter.videoOnly && topics.length > 0 && (
+  const extras = hasStep.test || hasStep.teach || hasStep.task
+  const markCard = chapter.markRule && topics.length > 0 && (
     <Card title="Mark as completed">
       {chapter.markedCompleteAt ? (
         <div className="d-flex flex-wrap align-items-center gap-2">
@@ -216,6 +219,12 @@ export default function ChapterPlayer() {
             {allWatched
               ? 'You have watched every video here. Mark the chapter as completed to finish it.'
               : 'Watch every video in this chapter, then mark it as completed. The chapter only counts once you do.'}
+            {extras && (
+              <span className="d-block muted mt-1">
+                The test, teach back and assignment in the tabs above are worth doing, but
+                they are not needed to complete the chapter.
+              </span>
+            )}
           </span>
           <button className="btn btn-pib btn-sm ms-auto" disabled={!allWatched || busy === 'mark'}
             onClick={markComplete}>
@@ -328,9 +337,13 @@ export default function ChapterPlayer() {
             )}
             {allWatched && (
               <div className="small muted mt-2">
-                {hasStep.test || hasStep.teach || hasStep.task
-                  ? 'Every topic done. The test, the teach back and the assignment cover them together.'
-                  : 'Every topic done. This chapter is complete.'}
+                {chapter.markRule
+                  ? (chapter.markedCompleteAt
+                    ? 'Every topic done, and you marked the chapter completed.'
+                    : 'Every topic done. Mark the chapter as completed above to finish it.')
+                  : extras
+                    ? 'Every topic done. The test, the teach back and the assignment cover them together.'
+                    : 'Every topic done. This chapter is complete.'}
               </div>
             )}
           </Card>

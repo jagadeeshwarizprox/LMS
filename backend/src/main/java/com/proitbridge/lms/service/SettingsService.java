@@ -46,6 +46,14 @@ public class SettingsService {
                "note", "On, nothing opens until the form, the walkthrough and the call are "
                      + "done. Off, the three still show on the learner's home as a checklist "
                      + "but the course opens on first sign in."),
+        Map.of("key", "learning.anyOrder", "label", "Open every module and chapter in any order",
+               "type", "toggle", "group", "Onboarding", "default", "true",
+               "note", "On, once onboarding is done every module, chapter and video of the "
+                     + "course is open, in any order. A chapter is complete when every video "
+                     + "is 95% watched and the learner presses Mark as completed; the test, "
+                     + "teach back and assignment are there to do but lock nothing. Off, "
+                     + "modules, chapters and videos open one after another, each waiting on "
+                     + "the one before (videos, test, teach back and assignment)."),
         Map.of("key", "auth.defaultPasswordDays", "label", "First password expires after",
                "type", "number", "group", "Brand", "default", "14",
                "note", "New accounts get a password made from their own name, which is "
@@ -174,6 +182,7 @@ public class SettingsService {
     public void refreshGatePolicy() {
         GatePolicy.setOnboardingRequired(
                 Boolean.parseBoolean(get("onboarding.required", "false")));
+        GatePolicy.setAnyOrder(Boolean.parseBoolean(get("learning.anyOrder", "true")));
     }
 
     public Map<String, Object> reset(String key, String actorEmail) {

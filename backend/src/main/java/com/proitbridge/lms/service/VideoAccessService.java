@@ -183,6 +183,13 @@ public class VideoAccessService {
                 }
                 Chapter c = chapters.findById(tp.getChapterId()).orElse(null);
                 if (c == null) return null;
+                /*
+                 * Any order (the default) and prerequisites modules: every video of the
+                 * course is open once onboarding allows it. The order checks below used to
+                 * apply regardless, so a video the roadmap showed open could still be
+                 * refused here.
+                 */
+                if (GatePolicy.anyOrder() || openBeforeOnboarding(tp.getModuleId())) return null;
                 if (chapterLocked(l, c)) return "Finish the chapter before this one first.";
                 /* and inside the chapter, the topics run in order too */
                 Progress p = progress.findByLearnerIdAndChapterId(l.getId(), c.getId()).orElse(null);
