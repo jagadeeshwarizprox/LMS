@@ -379,12 +379,21 @@ export default function ChapterPlayer() {
                 }
               >
                 {/*
-                  * The topic's own video first, then everything attached to it.
-                  *
-                  * A topic with both used to show only the attachments, so its video was
-                  * never on screen and the topic could not be watched or finished.
+                  * Everything the teacher attached, in the order they put it. The topic's
+                  * own video is already among these (ResourceService folds it in as the
+                  * first attachment), so it is not shown again on its own: doing that put
+                  * the same video on the page twice.
                   */}
-                {topicData.topic.videoRef && (
+                {topicData.resources?.length > 0 ? (
+                  <Materials
+                    key={topicData.topic.id}
+                    resources={topicData.resources}
+                    codeRunner={topicData.topic.codeRunner}
+                    onVideoProgress={onWatchProgress}
+                    onVideoEnded={afterTopic}
+                    autoStart={autoStart}
+                  />
+                ) : topicData.topic.videoRef ? (
                   <SecurePlayer
                     key={topicData.topic.videoRef}
                     autoStart={autoStart}
@@ -393,18 +402,7 @@ export default function ChapterPlayer() {
                     onProgress={onWatchProgress}
                     onEnded={afterTopic}
                   />
-                )}
-                {topicData.resources?.length > 0 && (
-                  <div className={topicData.topic.videoRef ? 'mt-3' : ''}>
-                    <Materials
-                      resources={topicData.resources}
-                      codeRunner={topicData.topic.codeRunner}
-                      onVideoProgress={onWatchProgress}
-                      onVideoEnded={topicData.topic.videoRef ? undefined : afterTopic}
-                    />
-                  </div>
-                )}
-                {!topicData.topic.videoRef && !(topicData.resources?.length > 0) && (
+                ) : (
                   <div className="locked-note">
                     Nothing has been attached to this topic yet. Your mentor will know.
                   </div>

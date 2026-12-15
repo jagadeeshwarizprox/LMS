@@ -27,7 +27,7 @@ const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ro
  * back refused.
  */
 export default function Materials({ resources = [], codeRunner = 'NONE',
-                                    onVideoProgress, onVideoEnded }) {
+                                    onVideoProgress, onVideoEnded, autoStart = false }) {
   const toast = useToast()
   const [playing, setPlaying] = useState(() => resources.find((r) => r.kind === 'VIDEO')?.id)
   const [viewing, setViewing] = useState(null)
@@ -56,6 +56,7 @@ export default function Materials({ resources = [], codeRunner = 'NONE',
                   poster={r.title}
                   onProgress={onVideoProgress}
                   onEnded={onVideoEnded}
+                  autoStart={autoStart}
                 />
               ) : (
                 <button className="material-row as-btn" onClick={() => setPlaying(r.id)}>
