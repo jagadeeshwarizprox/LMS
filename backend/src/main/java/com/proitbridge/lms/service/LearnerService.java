@@ -269,6 +269,8 @@ public class LearnerService {
                     .toList();
             boolean gateOk = gatesCleared || t.isOpenBeforeOnboarding();
             boolean moduleOpen = gateOk && previousComplete;
+            /* a prerequisites module: every video open at once, in any order */
+            boolean freeOrder = t.isOpenBeforeOnboarding();
             int done = 0;
             List<Map<String, Object>> chapterViews = new ArrayList<>();
             boolean prevChapterDone = true;
@@ -276,7 +278,7 @@ public class LearnerService {
                 Progress p = byChapter.get(c.getId());
                 List<Topic> ts = topics.findByChapterIdOrderByPositionAsc(c.getId()).stream()
                         .filter(Topic::isActive).toList();
-                boolean complete = chapterComplete(c, p, ts);
+                boolean complete = chapterComplete(c, p, ts, freeOrder);
                 if (complete) done++;
 
                 /* topics inside a chapter open in order too, but only against each
@@ -291,7 +293,7 @@ public class LearnerService {
                     item.put("position", tp.getPosition());
                     item.put("durationMin", tp.getDurationMin());
                     item.put("watched", seen);
-                    item.put("locked", !(moduleOpen && prevChapterDone && prevTopicDone));
+                    item.put("locked", !(moduleOpen && (freeOrder || (prevChapterDone && prevTopicDone))));
                     topicViews.add(item);
                     prevTopicDone = seen;
                 }
@@ -305,14 +307,18 @@ public class LearnerService {
                 cv.put("topicsWatched", p == null ? 0 : (int) ts.stream()
                         .filter(x -> p.getWatchedTopicIds().contains(x.getId())).count());
                 cv.put("watched", p != null && p.isWatched());
-                cv.put("hasTest", c.getTest().isEnabled());
-                cv.put("hasTeachback", c.getTeachback().isEnabled());
-                cv.put("hasAssignment", c.getAssignment().isEnabled());
+                cv.put("hasTest", !freeOrder && c.getTest().isEnabled());
+                cv.put("hasTeachback", !freeOrder && c.getTeachback().isEnabled());
+                cv.put("hasAssignment", !freeOrder && c.getAssignment().isEnabled());
                 cv.put("quizScore", p == null ? null : p.getQuizScore());
                 cv.put("conceptCheckScore", p == null ? null : p.getConceptCheckScore());
                 cv.put("taskStatus", p == null ? "NOT_STARTED" : p.getTaskStatus());
                 cv.put("complete", complete);
-                cv.put("locked", !(moduleOpen && prevChapterDone));
+                /* every video watched, waiting only on the learner's "Mark as completed" */
+                cv.put("needsMark", freeOrder && !complete && !ts.isEmpty() && p != null
+                        && p.getMarkedCompleteAt() == null
+                        && ts.stream().allMatch(x -> p.getWatchedTopicIds().contains(x.getId())));
+                cv.put("locked", !(moduleOpen && (freeOrder || prevChapterDone)));
                 chapterViews.add(cv);
                 prevChapterDone = complete;
             }
@@ -346,7 +352,18 @@ public class LearnerService {
      * that are switched on have been done. A chapter with no topics is never finished,
      * because an empty chapter is a content gap, not a free pass.
      */
-    private boolean chapterComplete(Chapter c, Progress p, List<Topic> ts) {
+    private boolean chapterComplete(Chapter c, Progress p, List<Topic> ts, boolean videoOnly) {
+        /*
+         * In a prerequisites module a chapter is its videos and nothing else, whatever
+         * switches its stored record still carries: a test left on there used to hold every
+         * chapter after it shut although each video had been watched. A chapter in such a
+         * module with nothing to watch does not hold the module up either.
+         */
+        if (videoOnly) {
+            if (ts.isEmpty()) return true;
+            if (p == null || p.getMarkedCompleteAt() == null) return false;
+            return ts.stream().allMatch(t -> p.getWatchedTopicIds().contains(t.getId()));
+        }
         if (p == null || ts.isEmpty()) return false;
         for (Topic t : ts) {
             if (!p.getWatchedTopicIds().contains(t.getId())) return false;
@@ -704,8 +721,18 @@ public class LearnerService {
         }
     }
 
+    /**
+     * A chapter in a module that opens before onboarding (prerequisites): videos and
+     * attachments only, every one open at once, watched in any order.
+     */
+    private boolean freeOrder(Chapter c) {
+        return c.getModuleId() != null && moduleRepo.findById(c.getModuleId())
+                .map(CourseModule::isOpenBeforeOnboarding).orElse(false);
+    }
+
     /** Every active topic before this one has to be done first, as topic() enforces. */
     private void requireEarlierTopicsWatched(Chapter c, Progress p, String topicId) {
+        if (freeOrder(c)) return;
         for (Topic sibling : topics.findByChapterIdOrderByPositionAsc(c.getId())) {
             if (sibling.getId().equals(topicId)) break;
             if (sibling.isActive() && !p.getWatchedTopicIds().contains(sibling.getId())) {
@@ -726,6 +753,10 @@ public class LearnerService {
         Progress p = progressFor(l, c);
         List<Topic> ts = topics.findByChapterIdOrderByPositionAsc(chapterId).stream()
                 .filter(Topic::isActive).toList();
+        boolean videoOnly = freeOrder(c);
+        boolean testOn = !videoOnly && c.getTest().isEnabled();
+        boolean teachOn = !videoOnly && c.getTeachback().isEnabled();
+        boolean taskOn = !videoOnly && c.getAssignment().isEnabled();
 
         /* a LinkedHashMap, not Map.of: that caps at ten pairs, and this payload was
            sitting exactly on the limit, so the next field added would not compile */
@@ -740,9 +771,21 @@ public class LearnerService {
         chapterView.put("moduleName", moduleRepo.findById(c.getModuleId())
                 .map(CourseModule::getName).orElse(""));
         chapterView.put("durationMin", ts.stream().mapToInt(Topic::getDurationMin).sum());
-        chapterView.put("hasQuiz", c.getTest().isEnabled());
-        chapterView.put("hasConceptCheck", c.getTeachback().isEnabled());
-        chapterView.put("hasTask", c.getAssignment().isEnabled());
+        chapterView.put("hasQuiz", testOn);
+        chapterView.put("hasConceptCheck", teachOn);
+        chapterView.put("hasTask", taskOn);
+        chapterView.put("videoOnly", videoOnly);
+        chapterView.put("markedCompleteAt", p.getMarkedCompleteAt());
+        /* the next chapter of the same module, so a prerequisites video can roll on into
+           the next one when it ends */
+        List<Chapter> siblings = chapters.findByModuleIdOrderByPositionAsc(c.getModuleId());
+        String nextChapterId = null;
+        boolean passed = false;
+        for (Chapter x : siblings) {
+            if (passed && x.isPublished()) { nextChapterId = x.getId(); break; }
+            if (x.getId().equals(c.getId())) passed = true;
+        }
+        chapterView.put("nextChapterId", nextChapterId);
         chapterView.put("passMark", c.getTest().getPassMark());
         chapterView.put("attemptsAllowed", c.getTest().getAttempts());
         /*
@@ -760,7 +803,7 @@ public class LearnerService {
         m.put("chapter", chapterView);
 
         Map<String, Object> asg = new LinkedHashMap<>();
-        asg.put("enabled", c.getAssignment().isEnabled());
+        asg.put("enabled", taskOn);
         asg.put("title", c.getAssignment().getTitle());
         asg.put("brief", c.getAssignment().getBrief() == null ? "" : c.getAssignment().getBrief());
         asg.put("dueDays", c.getAssignment().getDueDays());
@@ -772,7 +815,7 @@ public class LearnerService {
         /* resolved, so a button can say "rubric.pdf, 240 KB" rather than "Download" */
         asg.put("files", fileService.viewsOf(c.getAssignment().getFileIds()));
         /* the real date, not a number of days the learner has to add up themselves */
-        Assignment openRow = c.getAssignment().isEnabled() ? openAssignment(l, c) : null;
+        Assignment openRow = taskOn ? openAssignment(l, c) : null;
         asg.put("dueAt", openRow == null ? null : openRow.getDueAt());
         m.put("assignmentBrief", asg);
 
@@ -790,7 +833,7 @@ public class LearnerService {
             item.put("codeRunner", t.getCodeRunner());
             item.put("watched", seen);
             item.put("resources", resourceService.countFor(t.getId()));
-            item.put("locked", !prevDone);
+            item.put("locked", !videoOnly && !prevDone);
             topicViews.add(item);
             prevDone = seen;
         }
@@ -798,12 +841,12 @@ public class LearnerService {
         m.put("topicsWatched", topicViews.stream().filter(t -> (Boolean) t.get("watched")).count());
 
         m.put("progress", p);
-        m.put("questions", c.getTest().isEnabled() ? quizQuestions.findByChapterId(chapterId).stream()
+        m.put("questions", testOn ? quizQuestions.findByChapterId(chapterId).stream()
                 .filter(q -> !q.isDraft())          // drafts are never served to a learner
                 .map(q -> Map.of("id", q.getId(), "prompt", q.getPrompt(), "options", q.getOptions()))
                 .toList() : List.of());
         m.put("attempts", quizAttempts.findByLearnerIdAndChapterId(l.getId(), chapterId));
-        m.put("assignment", c.getAssignment().isEnabled() ? openAssignment(l, c) : null);
+        m.put("assignment", taskOn ? openAssignment(l, c) : null);
         return m;
     }
 
@@ -1055,6 +1098,42 @@ public class LearnerService {
             snapshots.refresh(learnerId);
         });
         return Map.of("cleared", rows.size());
+    }
+
+    /**
+     * "Mark as completed" on a prerequisites chapter.
+     *
+     * Only there: elsewhere a chapter completes on its test, teach back and task. Every
+     * video has to be watched first, which markWatched has already checked against the
+     * recorded playback, so the button cannot stand in for watching.
+     */
+    public Map<String, Object> markChapterComplete(String userId, String chapterId) {
+        Learner l = require(userId);
+        Chapter c = chapters.findById(chapterId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter not found."));
+        requireOpenable(l, userId, chapterId);
+        if (!freeOrder(c)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This chapter completes through its own steps, not by marking it.");
+        }
+        Progress p = progressFor(l, c);
+        List<Topic> ts = topics.findByChapterIdOrderByPositionAsc(chapterId).stream()
+                .filter(Topic::isActive).toList();
+        for (Topic t : ts) {
+            if (!p.getWatchedTopicIds().contains(t.getId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Watch " + t.getTitle() + " first, then mark the chapter as completed.");
+            }
+        }
+        if (p.getMarkedCompleteAt() == null) {
+            p.setMarkedCompleteAt(Instant.now());
+            p.setUpdatedAt(Instant.now());
+            progress.save(p);
+            snapshots.refresh(l);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("markedCompleteAt", p.getMarkedCompleteAt());
+        return out;
     }
 
     /**

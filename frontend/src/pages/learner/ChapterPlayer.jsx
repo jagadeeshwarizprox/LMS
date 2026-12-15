@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, downloadFile } from '../../api/client'
 import { useLearner } from '../../context/LearnerContext'
 import { useToast } from '../../context/ToastContext'
@@ -38,6 +38,7 @@ function kb(n) {
 export default function ChapterPlayer() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const toast = useToast()
   const { reload, can } = useLearner()
   const [data, setData] = useState(null)
@@ -54,6 +55,8 @@ export default function ChapterPlayer() {
   /* which topic is open in the player; null is the list */
   const [openTopic, setOpenTopic] = useState(null)
   const [topicData, setTopicData] = useState(null)
+  /* the open topic was reached by finishing the one before it, so it plays by itself */
+  const [autoStart, setAutoStart] = useState(false)
   /* one request at a time per action: a double click used to file two quiz attempts
      against a limit of two, or hand the same task in twice */
   const [busy, setBusy] = useState(null)   // null | 'quiz' | 'teach' | 'task'
@@ -65,7 +68,25 @@ export default function ChapterPlayer() {
     return api.get(`/learner/chapters/${id}`).then(setData).catch((e) => setError(e.message))
   }
 
-  useEffect(() => { load() }, [id])
+  /* the same page carries on into the next chapter, so start each one from its list */
+  useEffect(() => {
+    setOpenTopic(null)
+    setTopicData(null)
+    setStep('watch')
+    setAutoStart(false)
+    setData(null)
+    load()
+  }, [id])
+
+  /* arrived here from the end of the previous chapter's video: play the first video not
+     yet watched (or the first) straight away */
+  const playOnArrival = !!location.state?.autoplay
+  useEffect(() => {
+    if (!playOnArrival || !data?.topics?.length || data.chapter?.id !== id) return
+    const first = data.topics.find((t) => !t.watched && !t.locked) || data.topics[0]
+    navigate(location.pathname, { replace: true, state: null })
+    openTopicPlayer(first.id, true)
+  }, [playOnArrival, data])
 
   /* live sessions that covered this chapter, shown on the chapter itself so a learner
      finds the recap before they open a topic, not only after */
@@ -98,8 +119,9 @@ export default function ChapterPlayer() {
   /* a step this chapter does not have shows nothing, so fall back to the topics */
   const shown = hasStep[step] ? step : 'watch'
 
-  const openTopicPlayer = async (topicId) => {
+  async function openTopicPlayer(topicId, auto = false) {
     setOpenTopic(topicId)
+    setAutoStart(auto)
     setTopicData(null)
     try { setTopicData(await api.get(`/learner/topics/${topicId}`)) }
     catch (e) { toast.push(e.message, 'bad'); setOpenTopic(null) }
@@ -123,10 +145,21 @@ export default function ChapterPlayer() {
   const afterTopic = async () => {
     const i = topics.findIndex((t) => t.id === openTopic)
     const next = topics[i + 1]
-    if (next) { await openTopicPlayer(next.id); return }
+    if (next) { await openTopicPlayer(next.id, true); return }
     setOpenTopic(null)
     const after = ['test', 'teach', 'task'].find((k) => hasStep[k])
     if (after) { setStep(after); return }
+    /* prerequisites: back to the chapter, where "Mark as completed" waits; pressing it
+       is what completes the chapter and rolls on into the next one's video */
+    if (chapter.videoOnly) {
+      for (let tries = 0; tries < 8; tries++) {
+        const fresh = await api.get(`/learner/chapters/${id}`).catch(() => null)
+        if (fresh?.chapter) setData(fresh)
+        if (fresh?.topics?.length && fresh.topics.every((t) => t.watched)) return
+        await new Promise((r) => setTimeout(r, 500))
+      }
+      return
+    }
     /* the player marks the topic watched just as it ends, so give that a moment to land
        before leaving; if the server still has a topic unwatched, stay on the list */
     for (let tries = 0; tries < 8; tries++) {
@@ -141,6 +174,57 @@ export default function ChapterPlayer() {
     }
     load()
   }
+
+  /* prerequisites only: the learner confirms the chapter, then moves straight on */
+  const markComplete = async () => {
+    if (busy) return
+    setBusy('mark')
+    try {
+      await api.post(`/learner/chapters/${id}/complete`)
+      await reload()
+      if (chapter.nextChapterId) {
+        toast.push('Marked as completed. Here is the next one.')
+        navigate(`/learn/chapter/${chapter.nextChapterId}`, { state: { autoplay: true } })
+      } else {
+        toast.push('Marked as completed. That was the last chapter of this module.')
+        navigate('/learn')
+      }
+    } catch (e) {
+      toast.push(e.message, 'bad')
+      load()
+    } finally { setBusy(null) }
+  }
+
+  const markCard = chapter.videoOnly && topics.length > 0 && (
+    <Card title="Mark as completed">
+      {chapter.markedCompleteAt ? (
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <Tag kind="ok">Completed</Tag>
+          <span className="small muted">
+            You marked this chapter completed on {fmtDate(chapter.markedCompleteAt)}.
+          </span>
+          {chapter.nextChapterId && (
+            <button className="btn btn-quiet btn-sm ms-auto"
+              onClick={() => navigate(`/learn/chapter/${chapter.nextChapterId}`, { state: { autoplay: true } })}>
+              Next chapter
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <span className="small">
+            {allWatched
+              ? 'You have watched every video here. Mark the chapter as completed to finish it.'
+              : 'Watch every video in this chapter, then mark it as completed. The chapter only counts once you do.'}
+          </span>
+          <button className="btn btn-pib btn-sm ms-auto" disabled={!allWatched || busy === 'mark'}
+            onClick={markComplete}>
+            {busy === 'mark' ? 'Saving…' : 'Mark as completed'}
+          </button>
+        </div>
+      )}
+    </Card>
+  )
 
   const submitQuiz = async () => {
     if (busy) return
@@ -205,6 +289,7 @@ export default function ChapterPlayer() {
 
       {shown === 'watch' && !openTopic && (
         <>
+          {markCard}
           <Card
             title="Topics in this chapter"
             note={`${topics.length} to work through`}
@@ -302,6 +387,7 @@ export default function ChapterPlayer() {
                 {topicData.topic.videoRef && (
                   <SecurePlayer
                     key={topicData.topic.videoRef}
+                    autoStart={autoStart}
                     videoRef={topicData.topic.videoRef}
                     poster={topicData.topic.title}
                     onProgress={onWatchProgress}
@@ -327,6 +413,7 @@ export default function ChapterPlayer() {
                   <div className="small muted mt-2">Marked as watched from your playback.</div>
                 )}
               </Card>
+              {markCard}
 
               {topicData.sessionRecordings?.length > 0 && (
                 <Card

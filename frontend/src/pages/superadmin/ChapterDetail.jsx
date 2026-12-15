@@ -429,13 +429,16 @@ export default function ChapterDetail() {
                 {m.name} opens before onboarding, but this chapter still has
                 {[c.test?.enabled && ' a test', c.teachback?.enabled && ' a teach back',
                   c.assignment?.enabled && ' an assignment'].filter(Boolean).join(',')} switched
-                on. Learners see them and cannot complete the chapter by watching.
+                on. Learners never see them here (a prerequisites chapter is its videos only),
+                so they do nothing; switch them off to keep the chapter tidy.
               </p>
-              <button className="btn btn-pib btn-sm" onClick={() => run(
-                () => api.post(`/super/catalogue/modules/${m.id}/open-before-onboarding`, { on: true }),
-                'Chapters in this module are now videos and attachments only.')}>
-                Make video-only
-              </button>
+              {authoring && (
+                <button className="btn btn-pib btn-sm" onClick={() => run(
+                  () => api.post(`/super/catalogue/modules/${m.id}/open-before-onboarding`, { on: true }),
+                  'Chapters in this module are now videos and attachments only.')}>
+                  Make video-only
+                </button>
+              )}
             </div>
           ) : videoOnly ? (
             <p className="small muted mb-0">

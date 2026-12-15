@@ -168,9 +168,12 @@ public class ThisWeekService {
             for (Chapter c : chapters.findByModuleIdOrderByPositionAsc(moduleId)) {
                 if (earlyOnly && !c.isPublished()) continue;
                 Progress p = byChapter.get(c.getId());
+                /* a prerequisites chapter is its videos only, whatever switches it carries */
+                boolean videoOnly = mod.isOpenBeforeOnboarding();
                 boolean done = p != null && p.isWatched()
-                        && (!c.getTest().isEnabled() || p.getQuizScore() != null)
-                        && (!c.getAssignment().isEnabled() || "APPROVED".equals(p.getTaskStatus()));
+                        && (!videoOnly || p.getMarkedCompleteAt() != null)
+                        && (videoOnly || !c.getTest().isEnabled() || p.getQuizScore() != null)
+                        && (videoOnly || !c.getAssignment().isEnabled() || "APPROVED".equals(p.getTaskStatus()));
                 if (!done) {
                     return Map.of("id", c.getId(), "title", c.getTitle(),
                             "durationMin", topics.findByChapterIdOrderByPositionAsc(c.getId())

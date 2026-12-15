@@ -671,6 +671,8 @@ function LearningTab({ data, learnerId, onChanged }) {
                   <span className="learn-ch-meta">
                     <span className="mono">{c.topicsWatched}/{c.topicCount} videos</span>
                     {c.topicsStarted > 0 && <Tag kind="wait">{c.topicsStarted} part done</Tag>}
+                    {/* prerequisites: the learner pressed "Mark as completed" */}
+                    {c.markedCompleteAt && <Tag kind="ok">Marked completed</Tag>}
                     {c.hasTest && (
                       <Tag kind={c.quizScore == null ? 'wait' : c.quizScore >= 60 ? 'ok' : 'stop'}>
                         {c.quizScore == null ? 'Test not taken' : `Test ${Math.round(c.quizScore)}`}

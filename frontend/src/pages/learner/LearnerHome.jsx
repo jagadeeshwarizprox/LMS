@@ -245,17 +245,33 @@ export default function LearnerHome() {
                 <span className="mono chapter-no">
                   {String(ch.position).padStart(2, '0')}
                 </span>
-                <span>{ch.title}</span>
-                <span className="marks">
-                  <Pip id={`${ch.id}:w`} state={ch.watched ? 'on' : ''} title="Watched" />
-                  <Pip id={`${ch.id}:q`} state={ch.quizScore != null ? 'on' : ''} title="Test" />
-                  <Pip id={`${ch.id}:t`} state={ch.conceptCheckScore != null ? 'on' : ''} title="Teach back" />
-                  <Pip
-                    id={`${ch.id}:a`}
-                    state={ch.taskStatus === 'APPROVED' ? 'on' : ch.taskStatus === 'SUBMITTED' ? 'part' : ''}
-                    title="Task"
-                  />
+                <span>
+                  {ch.title}
+                  {ch.needsMark && (
+                    <span className="small d-block" style={{ fontWeight: 600 }}>
+                      Videos watched. Open it and press Mark as completed.
+                    </span>
+                  )}
                 </span>
+                {m.openBeforeOnboarding ? (
+                  /* prerequisites: videos only, so only watched and marked completed */
+                  <span className="marks">
+                    <Pip id={`${ch.id}:w`} state={ch.watched ? 'on' : ''} title="Watched" />
+                    <Pip id={`${ch.id}:c`} state={ch.complete ? 'on' : ch.needsMark ? 'part' : ''}
+                      title="Marked as completed" />
+                  </span>
+                ) : (
+                  <span className="marks">
+                    <Pip id={`${ch.id}:w`} state={ch.watched ? 'on' : ''} title="Watched" />
+                    <Pip id={`${ch.id}:q`} state={ch.quizScore != null ? 'on' : ''} title="Test" />
+                    <Pip id={`${ch.id}:t`} state={ch.conceptCheckScore != null ? 'on' : ''} title="Teach back" />
+                    <Pip
+                      id={`${ch.id}:a`}
+                      state={ch.taskStatus === 'APPROVED' ? 'on' : ch.taskStatus === 'SUBMITTED' ? 'part' : ''}
+                      title="Task"
+                    />
+                  </span>
+                )}
               </button>
             ))}
           </div>

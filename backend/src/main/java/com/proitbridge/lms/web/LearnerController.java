@@ -79,6 +79,12 @@ public class LearnerController {
         return svc.submitQuiz(uid(), id, answers);
     }
 
+    /** A prerequisites chapter, every video watched: the learner marks it completed. */
+    @PostMapping("/chapters/{id}/complete")
+    public Map<String, Object> markComplete(@PathVariable String id) {
+        return svc.markChapterComplete(uid(), id);
+    }
+
     @PostMapping("/chapters/{id}/concept-check")
     public Map<String, Object> conceptCheck(@PathVariable String id, @RequestBody Map<String, String> body) {
         return svc.conceptCheck(uid(), id, body.get("explanation"));

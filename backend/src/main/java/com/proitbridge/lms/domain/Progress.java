@@ -47,6 +47,15 @@ public class Progress {
     private String conceptCheckAnswer;
     private String taskStatus = "NOT_STARTED"; // NOT_STARTED|SUBMITTED|CHANGES|APPROVED
     private Instant updatedAt = Instant.now();
+    /**
+     * When the learner pressed "Mark as completed" on a prerequisites chapter. Such a
+     * chapter counts as done only with every video watched and this set: the learner
+     * says in so many words that they have been through it.
+     */
+    private Instant markedCompleteAt;
+
+    public Instant getMarkedCompleteAt() { return markedCompleteAt; }
+    public void setMarkedCompleteAt(Instant markedCompleteAt) { this.markedCompleteAt = markedCompleteAt; }
 
     public String getLearnerId() { return learnerId; }
     public void setLearnerId(String learnerId) { this.learnerId = learnerId; }

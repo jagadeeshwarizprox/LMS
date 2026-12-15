@@ -59,7 +59,7 @@ function clock(sec) {
   return h ? `${h}:${mm}:${String(s).padStart(2, '0')}` : `${mm}:${String(s).padStart(2, '0')}`
 }
 
-export default function SecurePlayer({ videoRef, onProgress, onEnded, poster, track = true }) {
+export default function SecurePlayer({ videoRef, onProgress, onEnded, poster, track = true, autoStart = false }) {
   const { user } = useAuth()
   const shell = useRef(null)
   const host = useRef(null)
@@ -117,11 +117,15 @@ export default function SecurePlayer({ videoRef, onProgress, onEnded, poster, tr
 
   /* asked before playback, so the cover can offer a resume rather than making
      somebody drag a scrubber to find their place */
+  /* whether that question has been answered, so a player told to start by itself
+     starts from the right place rather than from zero */
+  const [resumeChecked, setResumeChecked] = useState(!track)
   useEffect(() => {
     if (!videoRef || !track) return
     api.get(`/learner/watch/${videoRef}`)
       .then((r) => setResume(r.resume ? r : null))
       .catch(() => setResume(null))
+      .finally(() => setResumeChecked(true))
   }, [videoRef, track])
 
   const savePosition = useCallback((force) => {
@@ -244,6 +248,14 @@ export default function SecurePlayer({ videoRef, onProgress, onEnded, poster, tr
       setState('error')
     }
   }
+
+  /* told to start by itself (the next video in a run): once, after the resume check */
+  const autoStarted = useRef(false)
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || !resumeChecked || state !== 'idle') return
+    autoStarted.current = true
+    start(false)
+  }, [autoStart, resumeChecked, state])
 
   /* earlier credit plus time genuinely played since this resume, against the live duration */
   const watchedPct = (d) => (d > 0

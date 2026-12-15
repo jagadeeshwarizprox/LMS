@@ -191,6 +191,7 @@ public class LearnerProgressService {
                 cv.put("taskSubmissions", task == null ? 0 : task.getSubmissionCount());
                 cv.put("taskScore", task == null ? null : task.getScore());
 
+                cv.put("markedCompleteAt", p == null ? null : p.getMarkedCompleteAt());
                 cv.put("hasNotes", chaptersWithNotes.contains(c.getId()));
                 cv.put("updatedAt", p == null ? null : p.getUpdatedAt());
                 chapterViews.add(cv);
