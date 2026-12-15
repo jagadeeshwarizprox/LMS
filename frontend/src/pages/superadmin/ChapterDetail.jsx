@@ -299,6 +299,9 @@ export default function ChapterDetail() {
   /* a module that opens before onboarding is videos and attachments only; the server
      keeps its chapters' test, teach back and assignment off and refuses to turn them on */
   const videoOnly = !!m.openBeforeOnboarding
+  /* a chapter made before the rule can still carry them, which the learner would see */
+  const stillAssessed = videoOnly
+    && (c.test?.enabled || c.teachback?.enabled || c.assignment?.enabled)
   const topic = c.topics[Math.min(topicAt, Math.max(0, c.topics.length - 1))] || null
   const published = questions.filter((q) => !q.draft).length
 
@@ -420,7 +423,21 @@ export default function ChapterDetail() {
         <div className="wsc ws-r">
           <div className="wsl">Chapter level &middot; covers every topic</div>
 
-          {videoOnly ? (
+          {stillAssessed ? (
+            <div className="small mb-0">
+              <p className="mb-2" style={{ color: 'var(--stop)' }}>
+                {m.name} opens before onboarding, but this chapter still has
+                {[c.test?.enabled && ' a test', c.teachback?.enabled && ' a teach back',
+                  c.assignment?.enabled && ' an assignment'].filter(Boolean).join(',')} switched
+                on. Learners see them and cannot complete the chapter by watching.
+              </p>
+              <button className="btn btn-pib btn-sm" onClick={() => run(
+                () => api.post(`/super/catalogue/modules/${m.id}/open-before-onboarding`, { on: true }),
+                'Chapters in this module are now videos and attachments only.')}>
+                Make video-only
+              </button>
+            </div>
+          ) : videoOnly ? (
             <p className="small muted mb-0">
               {m.name} opens before onboarding, so this chapter has videos and attachments
               only: no test, teach back or assignment. Watching every video completes it.
