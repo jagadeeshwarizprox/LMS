@@ -96,25 +96,51 @@ public class ThisWeekService {
                         "detail", "Your mentor asked for changes", "to", "/learn/projects",
                         "cta", "Open")));
 
-        /* the next session they can actually attend */
+        /*
+         * The next session they can actually attend.
+         *
+         * This was simply the next slot in their track, so a learner was shown another
+         * learner's one to one ("Onboarding call tomorrow") that was full and not theirs.
+         * Now: the next one they have booked; failing that, the next group session that
+         * still has a seat. Never someone else's one to one.
+         */
         Instant now = Instant.now();
-        /* the first one, found by the database over the startsAt index: future, in their
-           track, and either batch-less or their own batch's */
-        List<String> tracks = l.getTrackType() == null ? List.of("BOTH")
-                : List.of("BOTH", l.getTrackType().name());
-        Criteria batchOk = l.getBatchId() == null ? Criteria.where("batchId").is(null)
-                : new Criteria().orOperator(Criteria.where("batchId").is(null),
-                        Criteria.where("batchId").is(l.getBatchId()));
-        mongo.find(Query.query(Criteria.where("startsAt").gt(now).and("trackScope").in(tracks))
-                        .addCriteria(batchOk)
-                        .with(Sort.by(Sort.Direction.ASC, "startsAt")).limit(1), Slot.class)
-                .stream().findFirst()
-                .ifPresent(s -> items.add(Map.of("kind", "SESSION",
-                        "title", label(s.getKind()),
-                        "detail", pretty(s.getStartsAt())
-                                + (bookings.findBySlotIdAndLearnerId(s.getId(), l.getId()).isPresent()
-                                    ? " \u00b7 booked" : ""),
-                        "to", "/learn/sessions", "cta", "Open")));
+        Slot mine = null;
+        List<String> bookedSlotIds = bookings.findByLearnerId(l.getId()).stream()
+                .filter(bk -> !"CANCELLED".equals(bk.getStatus()))
+                .map(Booking::getSlotId).filter(Objects::nonNull).toList();
+        if (!bookedSlotIds.isEmpty()) {
+            mine = mongo.find(Query.query(Criteria.where("_id").in(bookedSlotIds)
+                            .and("startsAt").gt(now).and("cancelled").ne(true))
+                    .with(Sort.by(Sort.Direction.ASC, "startsAt")).limit(1), Slot.class)
+                    .stream().findFirst().orElse(null);
+        }
+        if (mine != null) {
+            items.add(Map.of("kind", "SESSION", "title", label(mine.getKind()),
+                    "detail", pretty(mine.getStartsAt()) + " \u00b7 booked",
+                    "to", "/learn/sessions", "cta", "Open"));
+        } else {
+            /* future, in their track, either batch-less or their own batch's, a group
+               session (more than one seat), open, and not cancelled */
+            List<String> tracks = l.getTrackType() == null ? List.of("BOTH")
+                    : List.of("BOTH", l.getTrackType().name());
+            Criteria batchOk = l.getBatchId() == null ? Criteria.where("batchId").is(null)
+                    : new Criteria().orOperator(Criteria.where("batchId").is(null),
+                            Criteria.where("batchId").is(l.getBatchId()));
+            mongo.find(Query.query(Criteria.where("startsAt").gt(now).and("trackScope").in(tracks)
+                                    .and("capacity").gt(1).and("cancelled").ne(true)
+                                    .and("open").ne(false).and("published").ne(false))
+                            .addCriteria(batchOk)
+                            .with(Sort.by(Sort.Direction.ASC, "startsAt")).limit(5), Slot.class)
+                    .stream()
+                    .filter(s -> bookings.findBySlotId(s.getId()).stream()
+                            .filter(bk -> !"CANCELLED".equals(bk.getStatus())).count() < s.getCapacity())
+                    .findFirst()
+                    .ifPresent(s -> items.add(Map.of("kind", "SESSION",
+                            "title", label(s.getKind()),
+                            "detail", pretty(s.getStartsAt()),
+                            "to", "/learn/sessions", "cta", "Open")));
+        }
 
         /* a scheduled call is a commitment, so it belongs here */
         calls.findByLearnerIdOrderByScheduledForDesc(l.getId()).stream()
@@ -162,11 +188,13 @@ public class ThisWeekService {
 
         for (CourseModule mod : learnerService.roadmapModules(b)) {
             if (earlyOnly && !mod.isOpenBeforeOnboarding()) continue;
-            if (earlyOnly && !mod.isPublished()) continue;
+            /* a draft is not on the roadmap, and opening it says "Chapter not found":
+               this offered one as "Next up" once onboarding was done */
+            if (!mod.isPublished()) continue;
             String moduleId = mod.getId();
             if (l.getFastForwardTopicIds().contains(moduleId)) continue;   // marked review only
             for (Chapter c : chapters.findByModuleIdOrderByPositionAsc(moduleId)) {
-                if (earlyOnly && !c.isPublished()) continue;
+                if (!c.isPublished()) continue;
                 Progress p = byChapter.get(c.getId());
                 /* a prerequisites chapter is its videos only, whatever switches it carries */
                 boolean videoOnly = mod.isOpenBeforeOnboarding();

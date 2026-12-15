@@ -941,9 +941,20 @@ public class CatalogueService {
         Map<String, Long> studiedByChapter = countBy("chapterId", Progress.class);
         Map<String, Long> learnersByBundle = countBy("bundleId", Learner.class);
 
-        List<Map<String, Object>> moduleRows = modules.findAllByOrderByPositionAsc().stream().map(m -> {
-            List<Map<String, Object>> chapterRows = chapters.findByModuleIdOrderByPositionAsc(m.getId())
-                    .stream().map(c -> chapterRow(c, studiedByChapter)).collect(Collectors.toList());
+        /*
+         * The whole catalogue in a handful of reads, then built in memory.
+         *
+         * This used to ask the database once per chapter for its topics, once per topic for
+         * its video and again for its attachments, twice per chapter for its questions, and
+         * then walked every course again for readiness the same way: well over a thousand
+         * round trips once four courses of ~160 topics were in, which every module and
+         * chapter page waited on behind a skeleton.
+         */
+        Catalogue cat = loadCatalogue();
+
+        List<Map<String, Object>> moduleRows = cat.moduleList.stream().map(m -> {
+            List<Map<String, Object>> chapterRows = cat.chaptersOf(m.getId())
+                    .stream().map(c -> chapterRow(c, studiedByChapter, cat)).collect(Collectors.toList());
 
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", m.getId());
@@ -984,7 +995,7 @@ public class CatalogueService {
             row.put("moduleIds", b.getModuleIds());
             row.put("access", b.accessOrDefault());
             row.put("learners", learnersByBundle.getOrDefault(b.getId(), 0L));
-            row.put("readiness", readiness(b));
+            row.put("readiness", readiness(b, cat));
             return row;
         }).collect(Collectors.toList());
 
@@ -993,6 +1004,61 @@ public class CatalogueService {
         out.put("bundles", bundleRows);
         out.put("emptyChapters", moduleRows.stream().mapToLong(m -> (Long) m.get("emptyChapters")).sum());
         return out;
+    }
+
+    /** Everything tree() and readiness() read, loaded once. */
+    private static final class Catalogue {
+        List<CourseModule> moduleList = List.of();
+        Map<String, CourseModule> moduleById = new HashMap<>();
+        Map<String, List<Chapter>> chaptersByModule = new HashMap<>();
+        Map<String, List<Topic>> topicsByChapter = new HashMap<>();
+        Map<String, Video> videoById = new HashMap<>();
+        Map<String, Long> resourcesByTopic = new HashMap<>();
+        Map<String, Long> questionsByChapter = new HashMap<>();
+        Map<String, Long> draftQuestionsByChapter = new HashMap<>();
+
+        List<Chapter> chaptersOf(String moduleId) { return chaptersByModule.getOrDefault(moduleId, List.of()); }
+        List<Topic> topicsOf(String chapterId) { return topicsByChapter.getOrDefault(chapterId, List.of()); }
+    }
+
+    private Catalogue loadCatalogue() {
+        Catalogue cat = new Catalogue();
+        cat.moduleList = modules.findAllByOrderByPositionAsc();
+        cat.moduleList.forEach(m -> cat.moduleById.put(m.getId(), m));
+
+        List<Chapter> allChapters = cat.moduleList.isEmpty() ? List.of()
+                : chapters.findByModuleIdIn(cat.moduleById.keySet());
+        Comparator<Chapter> byChapterPos = Comparator.comparingInt(Chapter::getPosition);
+        for (Chapter c : allChapters) {
+            cat.chaptersByModule.computeIfAbsent(c.getModuleId(), k -> new ArrayList<>()).add(c);
+        }
+        cat.chaptersByModule.values().forEach(l -> l.sort(byChapterPos));
+
+        Set<String> chapterIds = allChapters.stream().map(Chapter::getId).collect(Collectors.toSet());
+        List<Topic> allTopics = chapterIds.isEmpty() ? List.of() : topics.findByChapterIdIn(chapterIds);
+        Comparator<Topic> byTopicPos = Comparator.comparingInt(Topic::getPosition);
+        for (Topic t : allTopics) {
+            cat.topicsByChapter.computeIfAbsent(t.getChapterId(), k -> new ArrayList<>()).add(t);
+        }
+        cat.topicsByChapter.values().forEach(l -> l.sort(byTopicPos));
+
+        Set<String> refs = allTopics.stream().map(Topic::getVideoRef)
+                .filter(r -> r != null && !r.isBlank()).collect(Collectors.toSet());
+        if (!refs.isEmpty()) videos.findAllById(refs).forEach(v -> cat.videoById.put(v.getId(), v));
+
+        cat.resourcesByTopic = countBy("topicId", Resource.class);
+        for (Document d : mongo.aggregate(Aggregation.newAggregation(
+                Aggregation.group("chapterId", "draft").count().as("n")), QuizQuestion.class, Document.class)
+                .getMappedResults()) {
+            Object idPart = d.get("_id");
+            String chapterId = idPart instanceof Document id ? String.valueOf(id.get("chapterId"))
+                    : String.valueOf(d.get("chapterId"));
+            Object draftVal = idPart instanceof Document id ? id.get("draft") : d.get("draft");
+            long n = d.get("n") instanceof Number num ? num.longValue() : 0L;
+            if (Boolean.TRUE.equals(draftVal)) cat.draftQuestionsByChapter.merge(chapterId, n, Long::sum);
+            else cat.questionsByChapter.merge(chapterId, n, Long::sum);
+        }
+        return cat;
     }
 
     /** Documents per value of one field, from a single $group. */
@@ -1007,11 +1073,10 @@ public class CatalogueService {
         return out;
     }
 
-    private Map<String, Object> chapterRow(Chapter c, Map<String, Long> studiedByChapter) {
-        List<Map<String, Object>> topicRows = topics.findByChapterIdOrderByPositionAsc(c.getId())
+    private Map<String, Object> chapterRow(Chapter c, Map<String, Long> studiedByChapter, Catalogue cat) {
+        List<Map<String, Object>> topicRows = cat.topicsOf(c.getId())
                 .stream().map(t -> {
-                    Video v = t.getVideoRef() == null ? null
-                            : videos.findById(t.getVideoRef()).orElse(null);
+                    Video v = t.getVideoRef() == null ? null : cat.videoById.get(t.getVideoRef());
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("id", t.getId());
                     m.put("title", t.getTitle());
@@ -1024,7 +1089,11 @@ public class CatalogueService {
                     m.put("videoProvider", v == null ? null : v.getProvider());
                     /* running the LMS never needs the id itself, so it is masked here */
                     m.put("videoMasked", v == null ? null : mask(v.getExternalId()));
-                    m.put("resources", (int) resourceService.countFor(t.getId()));
+                    /* the same count ResourceService.countFor gives: stored attachments, or
+                       the topic's own video when it has not been folded in yet */
+                    long stored = cat.resourcesByTopic.getOrDefault(t.getId(), 0L);
+                    m.put("resources", (int) (stored > 0 ? stored
+                            : (t.getVideoRef() == null || t.getVideoRef().isBlank() ? 0 : 1)));
                     return m;
                 }).collect(Collectors.toList());
 
@@ -1043,10 +1112,8 @@ public class CatalogueService {
         row.put("assignment", c.getAssignment());
         row.put("teachback", c.getTeachback());
         /* drafts from the model are never served, so they are not questions yet */
-        row.put("questions", questions.findByChapterId(c.getId()).stream()
-                .filter(q -> !q.isDraft()).count());
-        row.put("draftQuestions", questions.findByChapterId(c.getId()).stream()
-                .filter(QuizQuestion::isDraft).count());
+        row.put("questions", cat.questionsByChapter.getOrDefault(c.getId(), 0L));
+        row.put("draftQuestions", cat.draftQuestionsByChapter.getOrDefault(c.getId(), 0L));
         row.put("hasAssignment", c.getAssignment().isEnabled());
         row.put("studied", studiedByChapter.getOrDefault(c.getId(), 0L));
         return row;
@@ -1059,31 +1126,34 @@ public class CatalogueService {
      * a normal Tuesday; not knowing which half is the problem.
      */
     public List<String> readiness(Bundle b) {
+        return readiness(b, loadCatalogue());
+    }
+
+    private List<String> readiness(Bundle b, Catalogue cat) {
         List<String> gaps = new ArrayList<>();
         if (b.getModuleIds().isEmpty()) gaps.add("No modules in this course");
         for (String mid : b.getModuleIds()) {
-            CourseModule m = modules.findById(mid).orElse(null);
+            CourseModule m = cat.moduleById.get(mid);
             if (m == null) continue;
-            List<Chapter> cs = chapters.findByModuleIdOrderByPositionAsc(mid);
+            List<Chapter> cs = cat.chaptersOf(mid);
             if (cs.isEmpty()) { gaps.add(m.getName() + " has no chapters"); continue; }
             for (Chapter c : cs) {
-                List<Topic> ts = topics.findByChapterIdOrderByPositionAsc(c.getId());
+                List<Topic> ts = cat.topicsOf(c.getId());
                 if (ts.isEmpty()) {
-                    gaps.add(m.getName() + " \u203a " + c.getTitle() + " has no topics");
+                    gaps.add(m.getName() + " › " + c.getTitle() + " has no topics");
                 } else {
                     long noVideo = ts.stream().filter(t -> t.getVideoRef() == null).count();
                     if (noVideo > 0) {
-                        gaps.add(m.getName() + " \u203a " + c.getTitle() + ": "
+                        gaps.add(m.getName() + " › " + c.getTitle() + ": "
                                 + noVideo + " topic" + (noVideo > 1 ? "s" : "") + " with no video");
                     }
                 }
-                if (c.getTest().isEnabled() && questions.findByChapterId(c.getId()).stream()
-                        .allMatch(QuizQuestion::isDraft)) {
-                    gaps.add(m.getName() + " \u203a " + c.getTitle() + ": test is on with no questions");
+                if (c.getTest().isEnabled() && cat.questionsByChapter.getOrDefault(c.getId(), 0L) == 0) {
+                    gaps.add(m.getName() + " › " + c.getTitle() + ": test is on with no questions");
                 }
                 if (c.getAssignment().isEnabled()
                         && (c.getAssignment().getBrief() == null || c.getAssignment().getBrief().isBlank())) {
-                    gaps.add(m.getName() + " \u203a " + c.getTitle() + ": assignment has no brief");
+                    gaps.add(m.getName() + " › " + c.getTitle() + ": assignment has no brief");
                 }
             }
         }
