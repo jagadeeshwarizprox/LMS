@@ -87,6 +87,16 @@ export default function ChapterPlayer() {
 
   const { chapter, progress, questions = [], assignment, topics = [], assignmentBrief } = data
   const allWatched = topics.length > 0 && topics.every((t) => t.watched)
+  /* the steps this chapter actually has: a chapter with no test, teach back or task
+     (a prerequisites chapter, say) is its topics and nothing else */
+  const hasStep = {
+    watch: true,
+    test: !!chapter.hasQuiz,
+    teach: !!chapter.hasConceptCheck && can('ai_teach_back'),
+    task: !!chapter.hasTask
+  }
+  /* a step this chapter does not have shows nothing, so fall back to the topics */
+  const shown = hasStep[step] ? step : 'watch'
 
   const openTopicPlayer = async (topicId) => {
     setOpenTopic(topicId)
@@ -107,13 +117,29 @@ export default function ChapterPlayer() {
     } catch (e) { toast.push(e.message, 'bad') }
   }
 
-  /* finishing one topic moves to the next, and the last one hands over to the test */
+  /* finishing one topic moves to the next; the last one hands over to whichever of the
+     test, teach back and task the chapter has, or, with none, back to the roadmap where
+     the next chapter is now open */
   const afterTopic = async () => {
     const i = topics.findIndex((t) => t.id === openTopic)
     const next = topics[i + 1]
     if (next) { await openTopicPlayer(next.id); return }
     setOpenTopic(null)
-    setStep(chapter.hasQuiz ? 'test' : 'task')
+    const after = ['test', 'teach', 'task'].find((k) => hasStep[k])
+    if (after) { setStep(after); return }
+    /* the player marks the topic watched just as it ends, so give that a moment to land
+       before leaving; if the server still has a topic unwatched, stay on the list */
+    for (let tries = 0; tries < 8; tries++) {
+      const fresh = await api.get(`/learner/chapters/${id}`).catch(() => null)
+      if (fresh?.topics?.length && fresh.topics.every((t) => t.watched)) {
+        await reload()
+        toast.push('Chapter done. The next one is open on your roadmap.')
+        navigate('/learn')
+        return
+      }
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    load()
   }
 
   const submitQuiz = async () => {
@@ -162,10 +188,10 @@ export default function ChapterPlayer() {
       actions={<button className="btn btn-quiet" onClick={() => navigate('/learn')}>Back to roadmap</button>}
     >
       <TabBar
-        active={step}
+        active={shown}
         onChange={setStep}
         items={STEPS
-          .filter(([key]) => key !== 'teach' || can('ai_teach_back'))
+          .filter(([key]) => hasStep[key])
           .map(([key, label]) => ({
             key,
             label,
@@ -177,7 +203,7 @@ export default function ChapterPlayer() {
           }))}
       />
 
-      {step === 'watch' && !openTopic && (
+      {shown === 'watch' && !openTopic && (
         <>
           <Card
             title="Topics in this chapter"
@@ -217,7 +243,9 @@ export default function ChapterPlayer() {
             )}
             {allWatched && (
               <div className="small muted mt-2">
-                Every topic done. The test, the teach back and the assignment cover them together.
+                {hasStep.test || hasStep.teach || hasStep.task
+                  ? 'Every topic done. The test, the teach back and the assignment cover them together.'
+                  : 'Every topic done. This chapter is complete.'}
               </div>
             )}
           </Card>
@@ -252,7 +280,7 @@ export default function ChapterPlayer() {
         </>
       )}
 
-      {step === 'watch' && openTopic && (
+      {shown === 'watch' && openTopic && (
         <>
           {!topicData ? <FormSkeleton /> : (
             <>
@@ -265,22 +293,32 @@ export default function ChapterPlayer() {
                   </button>
                 }
               >
-                {/* everything the teacher attached, in the order they put it */}
-                {topicData.resources?.length > 0 ? (
-                  <Materials
-                    resources={topicData.resources}
-                    codeRunner={topicData.topic.codeRunner}
-                    onVideoProgress={onWatchProgress}
-                    onVideoEnded={afterTopic}
-                  />
-                ) : topicData.topic.videoRef ? (
+                {/*
+                  * The topic's own video first, then everything attached to it.
+                  *
+                  * A topic with both used to show only the attachments, so its video was
+                  * never on screen and the topic could not be watched or finished.
+                  */}
+                {topicData.topic.videoRef && (
                   <SecurePlayer
+                    key={topicData.topic.videoRef}
                     videoRef={topicData.topic.videoRef}
                     poster={topicData.topic.title}
                     onProgress={onWatchProgress}
                     onEnded={afterTopic}
                   />
-                ) : (
+                )}
+                {topicData.resources?.length > 0 && (
+                  <div className={topicData.topic.videoRef ? 'mt-3' : ''}>
+                    <Materials
+                      resources={topicData.resources}
+                      codeRunner={topicData.topic.codeRunner}
+                      onVideoProgress={onWatchProgress}
+                      onVideoEnded={topicData.topic.videoRef ? undefined : afterTopic}
+                    />
+                  </div>
+                )}
+                {!topicData.topic.videoRef && !(topicData.resources?.length > 0) && (
                   <div className="locked-note">
                     Nothing has been attached to this topic yet. Your mentor will know.
                   </div>
@@ -329,7 +367,7 @@ export default function ChapterPlayer() {
         </>
       )}
 
-      {step === 'test' && (
+      {shown === 'test' && (
         <Card
           title="Chapter test"
           note={chapter?.testPassed
@@ -391,7 +429,7 @@ export default function ChapterPlayer() {
         </Card>
       )}
 
-      {step === 'teach' && (
+      {shown === 'teach' && (
         <Card
           title="Teach it back"
           note="Explain this chapter in your own words, as you would to a teammate."
@@ -421,7 +459,7 @@ export default function ChapterPlayer() {
         </Card>
       )}
 
-      {step === 'task' && (
+      {shown === 'task' && (
         <Card
           title={assignmentBrief?.title || 'Chapter assignment'}
           note={assignmentBrief?.brief}
