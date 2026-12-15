@@ -118,6 +118,8 @@ export default function ChapterPlayer() {
   }
   /* a step this chapter does not have shows nothing, so fall back to the topics */
   const shown = hasStep[step] ? step : 'watch'
+  /* the chapter list of this chapter's module; the roadmap itself lists modules only */
+  const moduleHome = chapter.moduleId ? `/learn/module/${chapter.moduleId}` : '/learn'
 
   async function openTopicPlayer(topicId, auto = false) {
     setOpenTopic(topicId)
@@ -168,8 +170,8 @@ export default function ChapterPlayer() {
       const fresh = await api.get(`/learner/chapters/${id}`).catch(() => null)
       if (fresh?.topics?.length && fresh.topics.every((t) => t.watched)) {
         await reload()
-        toast.push('Chapter done. The next one is open on your roadmap.')
-        navigate('/learn')
+        toast.push('Chapter done. The next one is open.')
+        navigate(moduleHome)
         return
       }
       await new Promise((r) => setTimeout(r, 500))
@@ -189,7 +191,7 @@ export default function ChapterPlayer() {
         navigate(`/learn/chapter/${chapter.nextChapterId}`, { state: { autoplay: true } })
       } else {
         toast.push('Marked as completed. That was the last chapter of this module.')
-        navigate('/learn')
+        navigate(moduleHome)
       }
     } catch (e) {
       toast.push(e.message, 'bad')
@@ -278,7 +280,9 @@ export default function ChapterPlayer() {
   return (
     <Page
             title={chapter.title}
-      actions={<button className="btn btn-quiet" onClick={() => navigate('/learn')}>Back to roadmap</button>}
+      actions={<button className="btn btn-quiet" onClick={() => navigate(moduleHome)}>
+        {chapter.moduleId ? `Back to ${chapter.moduleName || 'module'}` : 'Back to roadmap'}
+      </button>}
     >
       <TabBar
         active={shown}

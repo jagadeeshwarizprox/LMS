@@ -30,6 +30,7 @@ const ChangePassword = lazy(() => import('./pages/ChangePassword'))
 const LearnerHome = lazy(() => import('./pages/learner/LearnerHome'))
 const IntakeForm = lazy(() => import('./pages/learner/IntakeForm'))
 const ChapterPlayer = lazy(() => import('./pages/learner/ChapterPlayer'))
+const ModulePage = lazy(() => import('./pages/learner/ModulePage'))
 const Sessions = lazy(() => import('./pages/learner/Sessions'))
 const ProjectsAndTasks = lazy(() => import('./pages/learner/ProjectsAndTasks'))
 const MockInterviews = lazy(() => import('./pages/learner/MockInterviews'))
@@ -186,6 +187,7 @@ export default function App() {
       <Route path="/learn" element={<Guard roles={['LEARNER']}><LearnerHome /></Guard>} />
       <Route path="/learn/intake" element={<Guard roles={['LEARNER']}><IntakeForm /></Guard>} />
       <Route path="/learn/chapter/:id" element={<Guard roles={['LEARNER']}><ChapterPlayer /></Guard>} />
+      <Route path="/learn/module/:moduleId" element={<Guard roles={['LEARNER']}><ModulePage /></Guard>} />
       <Route path="/learn/sessions" element={<Guard roles={['LEARNER']}><Sessions /></Guard>} />
       <Route path="/learn/projects" element={<Guard roles={['LEARNER']}><ProjectsAndTasks /></Guard>} />
       {/* the guided project workspace; /learn/projects stays as tasks and declared work */}

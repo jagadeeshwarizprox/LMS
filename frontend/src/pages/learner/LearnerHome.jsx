@@ -10,41 +10,12 @@ import ThisWeek from '../../components/ThisWeek'
 import ContinueWatching from '../../components/ContinueWatching'
 import SecurePlayer from '../../components/SecurePlayer'
 import { RoadmapSkeleton } from '../../components/Skeletons'
-import { Bar, Card, Empty, Grid, Page, Pip, Stat, TrackTag } from '../../components/Ui'
+import { Bar, Card, Empty, Grid, Page, Stat, TrackTag } from '../../components/Ui'
 
 export default function LearnerHome() {
   const { learner, gates, roadmap, stats, prereqVideo, continueWatching, loading, error, reload } = useLearner()
   const navigate = useNavigate()
   const toast = useToast()
-
-  /*
-   * Which chapters were locked last time this rendered.
-   *
-   * Finishing a chapter opens the next one, and that was a state change with no
-   * acknowledgement: the row simply stopped being grey while you were looking
-   * somewhere else. Comparing against the previous render is the only way to know
-   * which row just changed, and the set is seeded on first paint so a fresh sign-in
-   * does not animate a roadmap the learner has seen for weeks.
-   */
-  const wasLocked = useRef(null)
-  const [justOpened, setJustOpened] = useState(() => new Set())
-
-  useEffect(() => {
-    if (!roadmap?.length) return
-    const locked = new Set()
-    for (const m of roadmap) for (const ch of (m.chapters || [])) if (ch.locked) locked.add(ch.id)
-
-    if (wasLocked.current === null) { wasLocked.current = locked; return }
-
-    const opened = new Set()
-    for (const id of wasLocked.current) if (!locked.has(id)) opened.add(id)
-    wasLocked.current = locked
-
-    if (opened.size === 0) return
-    setJustOpened(opened)
-    const t = setTimeout(() => setJustOpened(new Set()), 900)
-    return () => clearTimeout(t)
-  }, [roadmap])
 
   /* modules ease in on the first paint of the roadmap only, never on a refresh */
   const painted = useRef(false)
@@ -116,20 +87,20 @@ export default function LearnerHome() {
   const stepOrder = (roadmap || []).some((m) => !m.openBeforeOnboarding
     && (m.chapters || []).some((ch) => !ch.markRule))
 
-  const openChapter = (ch, moduleLocked) => {
-    if (moduleLocked || ch.locked) {
-      toast.push('That chapter is not open yet.', 'bad')
+  const openModule = (m) => {
+    if (m.locked) {
+      toast.push(m.lockReason || 'That module is not open yet.', 'bad')
       return
     }
-    navigate(`/learn/chapter/${ch.id}`)
+    navigate(`/learn/module/${m.moduleId}`)
   }
 
   return (
     <Page
       title="My roadmap"
       lede={stepOrder
-        ? 'Work down it in order. A chapter opens once the one before it is done.'
-        : 'Open any module, chapter or video, in any order. Watch every video in a chapter, then mark it completed.'}
+        ? 'Your modules, in order. Open one to see its chapters and videos.'
+        : 'Your modules. Open any one to see its chapters and videos, and study in any order.'}
       actions={<TrackTag type={learner.trackType} />}
     >
       {!gates.allDone && (
@@ -227,75 +198,34 @@ export default function LearnerHome() {
           not been published yet. The admin team can sort out both.
         </Empty>
       ) : (
+        /* modules only; a module's chapters and videos are one click in, on its own page */
         roadmap.map((m, idx) => (
           <div
             key={m.moduleId}
             className={`module ${m.locked ? 'locked' : ''} ${firstPaint ? 'enter' : ''}`}
             style={firstPaint ? { animationDelay: `${idx * 45}ms` } : undefined}
           >
-            <div className="module-head">
+            <button
+              className="module-head w-100 text-start border-0"
+              onClick={() => openModule(m)}
+              disabled={m.locked}
+              aria-label={`${m.name}: ${m.locked ? (m.lockReason || 'not open yet')
+                : `${m.done} of ${m.total} chapters completed`}`}
+            >
               <span className="module-index">{String(idx + 1).padStart(2, '0')}</span>
               <div>
                 <div className="module-name">{m.name}</div>
-                {m.locked && <div className="module-lock-reason">{m.lockReason}</div>}
+                <div className="module-lock-reason">
+                  {m.locked ? m.lockReason
+                    : m.total > 0 && m.done === m.total ? 'Completed'
+                      : `${m.done} of ${m.total} chapters completed`}
+                </div>
               </div>
-              <div className="ms-auto"><Bar done={m.done} total={m.total} id={m.moduleId} /></div>
-            </div>
-            {!m.locked && m.chapters.map((ch) => (
-              <button
-                key={ch.id}
-                className={`chapter-row w-100 text-start border-0 bg-transparent`
-                  + `${ch.locked ? ' locked' : ''}${justOpened.has(ch.id) ? ' just-open' : ''}`}
-                onClick={() => openChapter(ch, m.locked)}
-                disabled={ch.locked}
-              >
-                <span className="mono chapter-no">
-                  {String(ch.position).padStart(2, '0')}
-                </span>
-                <span>
-                  {ch.title}
-                  {ch.needsMark && (
-                    <span className="small d-block" style={{ fontWeight: 600 }}>
-                      Videos watched. Open it and press Mark as completed.
-                    </span>
-                  )}
-                </span>
-                {ch.markRule ? (
-                  /* watched and marked completed decide it; the test, teach back and task
-                     are shown where the chapter has them, as optional extras */
-                  <span className="marks">
-                    <Pip id={`${ch.id}:w`} state={ch.watched ? 'on' : ''} title="Watched" />
-                    <Pip id={`${ch.id}:c`} state={ch.complete ? 'on' : ch.needsMark ? 'part' : ''}
-                      title="Marked as completed" />
-                    {ch.hasTest && (
-                      <Pip id={`${ch.id}:q`} state={ch.quizScore != null ? 'on' : ''} title="Test (optional)" />
-                    )}
-                    {ch.hasTeachback && (
-                      <Pip id={`${ch.id}:t`} state={ch.conceptCheckScore != null ? 'on' : ''}
-                        title="Teach back (optional)" />
-                    )}
-                    {ch.hasAssignment && (
-                      <Pip
-                        id={`${ch.id}:a`}
-                        state={ch.taskStatus === 'APPROVED' ? 'on' : ch.taskStatus === 'SUBMITTED' ? 'part' : ''}
-                        title="Task (optional)"
-                      />
-                    )}
-                  </span>
-                ) : (
-                  <span className="marks">
-                    <Pip id={`${ch.id}:w`} state={ch.watched ? 'on' : ''} title="Watched" />
-                    <Pip id={`${ch.id}:q`} state={ch.quizScore != null ? 'on' : ''} title="Test" />
-                    <Pip id={`${ch.id}:t`} state={ch.conceptCheckScore != null ? 'on' : ''} title="Teach back" />
-                    <Pip
-                      id={`${ch.id}:a`}
-                      state={ch.taskStatus === 'APPROVED' ? 'on' : ch.taskStatus === 'SUBMITTED' ? 'part' : ''}
-                      title="Task"
-                    />
-                  </span>
-                )}
-              </button>
-            ))}
+              <div className="ms-auto d-flex align-items-center gap-3">
+                <Bar done={m.done} total={m.total} id={m.moduleId} />
+                {!m.locked && <span className="rec-action">Open</span>}
+              </div>
+            </button>
           </div>
         ))
       )}
