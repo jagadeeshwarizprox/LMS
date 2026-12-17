@@ -4689,3 +4689,4 @@ body.dark .sheet-tabs button.on { background: var(--surface); border-bottom-colo
   .watch-layout { grid-template-columns: minmax(0, 1fr); }
   .watch-side { position: static; max-height: none; }
 }
+.watch-tab { margin-top: 16px; }

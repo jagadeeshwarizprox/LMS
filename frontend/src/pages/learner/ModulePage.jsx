@@ -8,6 +8,9 @@ import Materials from '../../components/Materials'
 import Icon from '../../components/Icon'
 import DoubtBlock from '../../components/DoubtBlock'
 import ChapterNotes from '../../components/ChapterNotes'
+import FaqBlock from '../../components/FaqBlock'
+import TabBar from '../../components/TabBar'
+import { ChapterSessions, ChapterTask, ChapterTeachBack, ChapterTest } from '../../components/ChapterSteps'
 import { FormSkeleton, RoadmapSkeleton } from '../../components/Skeletons'
 import { Bar, Card, Empty, Page, Tag } from '../../components/Ui'
 
@@ -17,8 +20,10 @@ import { Bar, Card, Empty, Page, Tag } from '../../components/Ui'
  * left without leaving the page; "Expand" hides the list so the player takes the width.
  *
  * The chapter list and what is watched come from the roadmap the home page already
- * loads. The open video is in the address (?topic=) so a refresh stays on it. The
- * chapter page (/learn/chapter/:id) is still where the test, teach back and task live.
+ * loads. The open video is in the address (?topic=) so a refresh stays on it; a chapter
+ * with no video yet is opened with ?chapter=. Under the player, tabs hold the playing
+ * chapter's test, teach back and task, its doubts, notes and live session recaps, so
+ * nothing about a module needs another page. /learn/chapter/:id now sends here.
  */
 
 /* the video to start on: the first one not yet watched in the first chapter not yet
@@ -67,16 +72,40 @@ export default function ModulePage() {
   }, [m])
 
   const asked = params.get('topic')
+  /* a chapter asked for by itself: one with nothing to watch yet still has its tabs */
+  const askedChapter = chapters.find((c) => c.id === params.get('chapter') && !c.locked)
   const current = asked && index.has(asked) && !index.get(asked).topic.locked
     ? asked
-    : resumeTopic(chapters)
-  const currentChapter = current ? index.get(current)?.chapter : null
+    : askedChapter ? null : resumeTopic(chapters)
+  const currentChapter = current ? index.get(current)?.chapter : askedChapter || null
 
   /* pin the resumed video in the address: otherwise watching it to 95 percent would move
      "the first unwatched video" on to the next one and swap the player mid-play */
   useEffect(() => {
     if (current && asked !== current) setParams({ topic: current }, { replace: true })
   }, [current, asked])
+
+  /* the playing chapter's detail: its questions, scores, task brief and recaps */
+  const [chData, setChData] = useState(null)
+  const [chSessions, setChSessions] = useState([])
+  const [tab, setTab] = useState(null)
+  const chId = currentChapter?.id
+  const loadChapter = () => {
+    if (!chId) return Promise.resolve()
+    const want = chId
+    return api.get(`/learner/chapters/${want}`)
+      .then((d) => setChData((prev) => (d?.chapter?.id === want ? d : prev)))
+      .catch(() => {})
+  }
+  useEffect(() => {
+    setChData(null)
+    setChSessions([])
+    /* the old chapter links can ask for a step (?tab=test); otherwise the first tab */
+    setTab(params.get('tab'))
+    if (!chId) return
+    loadChapter()
+    api.get(`/learner/chapters/${chId}/recordings`).then(setChSessions).catch(() => setChSessions([]))
+  }, [chId])
 
   /* the chapter of the playing video is always open in the list */
   useEffect(() => {
@@ -159,6 +188,11 @@ export default function ModulePage() {
     const i = ts.findIndex((t) => t.id === current)
     const next = ts.slice(i + 1).find((t) => !t.locked)
     if (next) { play(next.id, true); return }
+    /* step by step order: the chapter's test (or teach back, or task) is next */
+    if (!currentChapter.markRule) {
+      const first = ['test', 'teach', 'task'].find((k) => tabs.some((t) => t.key === k))
+      if (first) setTab(first)
+    }
     /* the watch lands just before the end; let it, then show the chapter as it stands */
     await new Promise((r) => setTimeout(r, 600))
     reload()
@@ -189,12 +223,24 @@ export default function ModulePage() {
     } finally { setBusy(false) }
   }
 
-  /* the test, teach back and task stay on the chapter page, opened on that step */
-  const steps = ch ? [
-    ch.hasTest && ['test', 'Test', ch.quizScore != null],
-    ch.hasTeachback && can('ai_teach_back') && ['teach', 'Teach back', ch.conceptCheckScore != null],
-    ch.hasAssignment && ['task', 'Task', ch.taskStatus === 'APPROVED']
+  /* the tabs under the player: the chapter's own steps (optional while markRule is on),
+     then doubts, notes and any live session recaps. The steps wait for the chapter's
+     detail, which carries the questions and the task brief. */
+  const ready = chData && chData.chapter?.id === ch?.id
+  const tabs = ch ? [
+    ready && chData.chapter.hasQuiz && { key: 'test', label: 'Test', done: !!chData.chapter.testPassed },
+    ready && chData.chapter.hasConceptCheck && can('ai_teach_back')
+      && { key: 'teach', label: 'Teach back', done: chData.progress?.conceptCheckScore != null },
+    ready && chData.chapter.hasTask
+      && { key: 'task', label: 'Task', done: chData.progress?.taskStatus === 'APPROVED' },
+    { key: 'doubts', label: 'Doubts' },
+    { key: 'notes', label: 'My notes' },
+    chSessions.length > 0 && { key: 'sessions', label: 'Live sessions' }
   ].filter(Boolean) : []
+  const shownTab = tabs.some((t) => t.key === tab) ? tab : tabs[0]?.key
+
+  /* something handed in: the chapter shows the new score, the roadmap its markers */
+  const afterStep = async () => { await loadChapter(); reload() }
 
   const markCard = ch && ch.markRule && chTopics.length > 0 && (
     <div className="watch-mark">
@@ -229,7 +275,8 @@ export default function ModulePage() {
 
   const player = !current ? (
     <div className="locked-note">
-      {chapters.length === 0
+      {ch ? 'No video in this chapter yet. Its test, teach back and task are below.'
+        : chapters.length === 0
         ? 'No chapters here yet. They appear as soon as they are published.'
         : 'Nothing to watch here yet. Your mentor will know.'}
     </div>
@@ -285,24 +332,47 @@ export default function ModulePage() {
             >
               {player}
               {markCard}
-              {steps.length > 0 && (
-                <div className="watch-steps">
-                  <span className="small muted">
-                    {ch.markRule ? 'Optional for this chapter:' : 'Next in this chapter:'}
-                  </span>
-                  {steps.map(([key, label, done]) => (
-                    <button key={key} className="btn btn-quiet btn-sm"
-                      onClick={() => navigate(`/learn/chapter/${ch.id}`, { state: { step: key } })}>
-                      {done && <Icon name="check" size={13} />} {label}
-                    </button>
-                  ))}
-                </div>
-              )}
             </Card>
-            {ch && <Card><DoubtBlock chapterId={ch.id} /></Card>}
-            {ch && (
-              <Card title="My notes" note="Yours alone. Nobody else reads these.">
-                <ChapterNotes chapterId={ch.id} />
+            {ch && tabs.length > 0 && (
+              <Card>
+                <TabBar items={tabs} active={shownTab} onChange={setTab} />
+                <div className="watch-tab">
+                  {ch.markRule && ['test', 'teach', 'task'].includes(shownTab) && (
+                    <div className="small muted mb-3">
+                      Optional. The chapter completes with its videos and Mark as completed.
+                    </div>
+                  )}
+                  {/* kept mounted while another tab is open, so a half-written answer survives
+                      a look at the notes; a new chapter starts them afresh */}
+                  {ready && chData.chapter.hasQuiz && (
+                    <div hidden={shownTab !== 'test'}>
+                      <ChapterTest key={ch.id} data={chData} onChanged={afterStep} />
+                    </div>
+                  )}
+                  {ready && chData.chapter.hasConceptCheck && can('ai_teach_back') && (
+                    <div hidden={shownTab !== 'teach'}>
+                      <ChapterTeachBack key={ch.id} data={chData} onChanged={afterStep} />
+                    </div>
+                  )}
+                  {ready && chData.chapter.hasTask && (
+                    <div hidden={shownTab !== 'task'}>
+                      <ChapterTask key={ch.id} data={chData} onChanged={afterStep} />
+                    </div>
+                  )}
+                  {shownTab === 'doubts' && (
+                    <>
+                      <DoubtBlock chapterId={ch.id} />
+                      <div className="mt-3"><FaqBlock placement="CHAPTER" /></div>
+                    </>
+                  )}
+                  {shownTab === 'notes' && (
+                    <>
+                      <div className="small muted mb-2">Yours alone. Nobody else reads these.</div>
+                      <ChapterNotes chapterId={ch.id} />
+                    </>
+                  )}
+                  {shownTab === 'sessions' && <ChapterSessions sessions={chSessions} />}
+                </div>
               </Card>
             )}
           </div>
