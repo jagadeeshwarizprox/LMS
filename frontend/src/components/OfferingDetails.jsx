@@ -1,8 +1,8 @@
 import { Tag, fmtDate } from './Ui'
 
 /**
- * An announced project's details, as text: what it is, the problem, objectives,
- * skills, outcomes, the five weeks and the modules it needs. Shared by the admin, the
+ * An announced project's details: its short description, dates, mentors, the five
+ * weeks and the modules it needs. Shared by the admin, the
  * mentor and the learner pages, so all three read the same thing.
  */
 
@@ -55,11 +55,7 @@ export default function OfferingDetails({ o, showModules = true }) {
       {o.status === 'CANCELLED' && o.cancelReason && (
         <div className="locked-note mb-3"><strong>Cancelled:</strong> {o.cancelReason}</div>
       )}
-      <Block title="About the project" text={o.description || o.summary} />
-      <Block title="The real-world problem" text={o.problemStatement} />
-      <Block title="Objectives" text={o.objectives} />
-      <Block title="Skills required" text={o.skillsRequired} />
-      <Block title="What you will come away with" text={o.expectedOutcomes} />
+      <Block title="About the project" text={o.summary} />
 
       {showModules && o.prerequisiteModules?.length > 0 && (
         <div className="mb-3">

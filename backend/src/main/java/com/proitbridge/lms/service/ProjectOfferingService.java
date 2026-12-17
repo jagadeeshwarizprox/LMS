@@ -39,16 +39,17 @@ public class ProjectOfferingService {
     private final UserRepository users;
     private final BatchRepository batches;
     private final ModuleRepository modules;
+    private final AppSettingRepository settings;
     private final LearnerService learnerService;
     private final ActivityService activity;
     private final MongoTemplate mongo;
 
     public ProjectOfferingService(ProjectOfferingRepository offerings, ProjectApplicationRepository applications,
                                   LearnerRepository learners, UserRepository users, BatchRepository batches,
-                                  ModuleRepository modules, LearnerService learnerService,
-                                  ActivityService activity, MongoTemplate mongo) {
+                                  ModuleRepository modules, AppSettingRepository settings,
+                                  LearnerService learnerService, ActivityService activity, MongoTemplate mongo) {
         this.offerings = offerings; this.applications = applications; this.learners = learners;
-        this.users = users; this.batches = batches; this.modules = modules;
+        this.users = users; this.batches = batches; this.modules = modules; this.settings = settings;
         this.learnerService = learnerService; this.activity = activity; this.mongo = mongo;
     }
 
@@ -69,7 +70,56 @@ public class ProjectOfferingService {
             mentors.add(Map.of("id", u.getId(), "name", nameOf(u)));
         }
         mentors.sort(Comparator.comparing(m -> String.valueOf(m.get("name")).toLowerCase()));
-        return Map.of("modules", mods, "mentors", mentors);
+        return Map.of("modules", mods, "mentors", mentors, "categories", categories());
+    }
+
+    /* ------------------------------------------------------------ categories */
+
+    private static final String CATEGORIES_KEY = "projects.categories";
+
+    /**
+     * The categories a project can be filed under. Typed in by an admin and kept as data,
+     * because the product itself names no subject, tool or language.
+     */
+    public List<String> categories() {
+        return settings.findByKey(CATEGORIES_KEY)
+                .map(s -> s.getValue() instanceof List<?> l ? l.stream().map(String::valueOf).toList() : List.<String>of())
+                .orElse(List.of());
+    }
+
+    public List<String> addCategory(AuthUser me, String name) {
+        String n = trim(name);
+        if (n == null) throw bad("Type the category name.");
+        if (n.length() > 60) throw bad("Keep the category name under 60 characters.");
+        List<String> list = new ArrayList<>(categories());
+        if (list.stream().anyMatch(c -> c.equalsIgnoreCase(n))) throw conflict("That category is already on the list.");
+        list.add(n);
+        saveCategories(list);
+        activity.log(me.id(), me.email(), "PROJECT_CATEGORY_ADDED", "settings:" + CATEGORIES_KEY, n);
+        return list;
+    }
+
+    /** Off the list for new projects; projects already filed under it keep it. */
+    public List<String> removeCategory(AuthUser me, String name) {
+        List<String> list = new ArrayList<>(categories());
+        if (!list.removeIf(c -> c.equalsIgnoreCase(String.valueOf(name)))) throw notFoundCategory();
+        saveCategories(list);
+        activity.log(me.id(), me.email(), "PROJECT_CATEGORY_REMOVED", "settings:" + CATEGORIES_KEY, String.valueOf(name));
+        return list;
+    }
+
+    private void saveCategories(List<String> list) {
+        AppSetting s = settings.findByKey(CATEGORIES_KEY).orElseGet(() -> {
+            AppSetting n = new AppSetting();
+            n.setKey(CATEGORIES_KEY);
+            return n;
+        });
+        s.setValue(list);
+        settings.save(s);
+    }
+
+    private static ResponseStatusException notFoundCategory() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "That category is not on the list.");
     }
 
     /** Every announced project, newest first, with how many have joined. */
@@ -116,13 +166,14 @@ public class ProjectOfferingService {
             o.setCreatedBy(me.id());
         }
         o.setTitle(body.getTitle().trim());
-        o.setCategory(trim(body.getCategory()));
+        String category = trim(body.getCategory());
+        /* from the list, so projects stay grouped; one already saved keeps its category */
+        if (category != null && !category.equals(o.getCategory())
+                && categories().stream().noneMatch(category::equals)) {
+            throw bad("Choose a category from the list, or add it to the list first.");
+        }
+        o.setCategory(category);
         o.setSummary(trim(body.getSummary()));
-        o.setDescription(trim(body.getDescription()));
-        o.setProblemStatement(trim(body.getProblemStatement()));
-        o.setObjectives(trim(body.getObjectives()));
-        o.setSkillsRequired(trim(body.getSkillsRequired()));
-        o.setExpectedOutcomes(trim(body.getExpectedOutcomes()));
         o.setStartDate(dateOrNull(body.getStartDate(), "start date"));
         o.setApplyBy(dateOrNull(body.getApplyBy(), "application closing date"));
         o.setAllowRejoin(body.isAllowRejoin());
@@ -205,7 +256,7 @@ public class ProjectOfferingService {
 
     private void checkPublishable(ProjectOffering o, boolean freshPublish) {
         List<String> missing = new ArrayList<>();
-        if (blank(o.getSummary()) && blank(o.getDescription())) missing.add("a description");
+        if (blank(o.getSummary())) missing.add("a short description");
         if (o.getStartDate() == null) missing.add("the start date");
         if (o.getApplyBy() == null) missing.add("the application closing date");
         if (o.getMentorIds().isEmpty()) missing.add("at least one mentor");
@@ -531,7 +582,6 @@ public class ProjectOfferingService {
         v.put("title", o.getTitle());
         v.put("category", o.getCategory());
         v.put("summary", o.getSummary());
-        v.put("skillsRequired", o.getSkillsRequired());
         v.put("startDate", o.getStartDate());
         v.put("applyBy", o.getApplyBy());
         v.put("status", o.getStatus());
@@ -544,10 +594,6 @@ public class ProjectOfferingService {
 
     private Map<String, Object> full(ProjectOffering o) {
         Map<String, Object> v = summary(o);
-        v.put("description", o.getDescription());
-        v.put("problemStatement", o.getProblemStatement());
-        v.put("objectives", o.getObjectives());
-        v.put("expectedOutcomes", o.getExpectedOutcomes());
         v.put("weeks", weekRows(o));
         v.put("prerequisites", o.getPrerequisites());
         v.put("allowRejoin", o.isAllowRejoin());

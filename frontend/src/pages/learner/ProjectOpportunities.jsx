@@ -53,7 +53,6 @@ function List() {
                   {o.weeksCount} weeks {'·'} starts {fmtDate(o.startDate)} {'·'} apply by {fmtDate(o.applyBy)}
                   {o.mentors?.length > 0 && <> {'·'} mentor{o.mentors.length > 1 ? 's' : ''} {o.mentors.map((m) => m.name).join(', ')}</>}
                 </span>
-                {o.skillsRequired && <span className="small muted d-block">Skills: {o.skillsRequired}</span>}
               </span>
               <MyStanding o={o} />
               <span className="rec-action">Open</span>

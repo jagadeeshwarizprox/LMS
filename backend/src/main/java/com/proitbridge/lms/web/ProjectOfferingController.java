@@ -35,6 +35,17 @@ public class ProjectOfferingController {
     @GetMapping("/api/admin/offerings/options")
     public Map<String, Object> options() { return svc.options(); }
 
+    /** The admin's own list of project categories. */
+    @PostMapping("/api/admin/offerings/categories")
+    public List<String> addCategory(@RequestBody Map<String, String> body) {
+        return svc.addCategory(current.get(), body.get("name"));
+    }
+
+    @PostMapping("/api/admin/offerings/categories/remove")
+    public List<String> removeCategory(@RequestBody Map<String, String> body) {
+        return svc.removeCategory(current.get(), body.get("name"));
+    }
+
     @GetMapping("/api/admin/offerings")
     public List<Map<String, Object>> adminList() { return svc.listForStaff(current.get()); }
 

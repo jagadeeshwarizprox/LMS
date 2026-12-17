@@ -31,15 +31,10 @@ public class ProjectOffering {
 
     @Id private String id;
     private String title;
-    /** Typed by the admin; the product keeps no list of subjects of its own. */
+    /** One of the categories the admin keeps (settings key projects.categories); the product keeps no list of its own. */
     private String category;
-    /** One or two lines for the listing. */
+    /** The only description: a few lines, shown in the list and on the project page. */
     private String summary;
-    private String description;
-    private String problemStatement;
-    private String objectives;
-    private String skillsRequired;
-    private String expectedOutcomes;
     /** yyyy-MM-dd, the first day of week one */
     private String startDate;
     /** yyyy-MM-dd, the last day a learner can apply */
@@ -91,16 +86,6 @@ public class ProjectOffering {
     public void setCategory(String category) { this.category = category; }
     public String getSummary() { return summary; }
     public void setSummary(String summary) { this.summary = summary; }
-    public String getDescription() { return description; }
-    public void setDescription(String description) { this.description = description; }
-    public String getProblemStatement() { return problemStatement; }
-    public void setProblemStatement(String problemStatement) { this.problemStatement = problemStatement; }
-    public String getObjectives() { return objectives; }
-    public void setObjectives(String objectives) { this.objectives = objectives; }
-    public String getSkillsRequired() { return skillsRequired; }
-    public void setSkillsRequired(String skillsRequired) { this.skillsRequired = skillsRequired; }
-    public String getExpectedOutcomes() { return expectedOutcomes; }
-    public void setExpectedOutcomes(String expectedOutcomes) { this.expectedOutcomes = expectedOutcomes; }
     public String getStartDate() { return startDate; }
     public void setStartDate(String startDate) { this.startDate = startDate; }
     public String getApplyBy() { return applyBy; }

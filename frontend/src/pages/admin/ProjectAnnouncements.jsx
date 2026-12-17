@@ -16,8 +16,7 @@ import { Card, Empty, LoadError, Loading, Page, Switch, fmtDate } from '../../co
  * form (?edit=new or ?edit=<id>).
  */
 const BLANK = {
-  title: '', category: '', summary: '', description: '', problemStatement: '', objectives: '',
-  skillsRequired: '', expectedOutcomes: '', startDate: '', applyBy: '', mentorIds: [],
+  title: '', category: '', summary: '', startDate: '', applyBy: '', mentorIds: [],
   prerequisites: [], weeks: [1, 2, 3, 4, 5].map((n) => ({ number: n, title: '', agenda: '' })),
   allowRejoin: false
 }
@@ -165,9 +164,13 @@ function Editor({ editId, onDone }) {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [pick, setPick] = useState('')
+  const [categories, setCategories] = useState([])
+  const { ask } = useDialog()
 
   useEffect(() => {
-    api.get('/admin/offerings/options').then(setOpts).catch((e) => setError(e.message))
+    api.get('/admin/offerings/options')
+      .then((o) => { setOpts(o); setCategories(o.categories || []) })
+      .catch((e) => setError(e.message))
     if (editId) {
       api.get(`/admin/offerings/${editId}`).then((o) => setForm({
         ...BLANK, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)),
@@ -180,6 +183,34 @@ function Editor({ editId, onDone }) {
   if (!form || !opts) return <Page title="Project"><Loading /></Page>
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+
+  const addCategory = async () => {
+    const r = await ask({
+      title: 'Add a category',
+      body: 'It is added to the list every project picks from.',
+      fields: [{ name: 'name', label: 'Category name', required: true }],
+      confirmLabel: 'Add'
+    })
+    if (!r) return
+    try {
+      const list = await api.post('/admin/offerings/categories', { name: r.name })
+      setCategories(list)
+      setForm((f) => ({ ...f, category: list.find((c) => c.toLowerCase() === r.name.trim().toLowerCase()) || f.category }))
+    } catch (e) { toast.push(e.message, 'bad') }
+  }
+
+  const removeCategory = async () => {
+    const name = form.category
+    const ok = await ask({
+      title: `Take "${name}" off the list`,
+      body: 'New projects can no longer pick it. Projects already filed under it keep it.',
+      confirmLabel: 'Take off the list'
+    })
+    if (!ok) return
+    try {
+      setCategories(await api.post('/admin/offerings/categories/remove', { name }))
+    } catch (e) { toast.push(e.message, 'bad') }
+  }
   const moduleName = (mid) => opts.modules.find((m) => m.id === mid)?.name || 'A module that no longer exists'
   const toggleMentor = (mid) => setForm((f) => ({
     ...f, mentorIds: f.mentorIds.includes(mid) ? f.mentorIds.filter((x) => x !== mid) : [...f.mentorIds, mid]
@@ -199,9 +230,8 @@ function Editor({ editId, onDone }) {
     try {
       const saved = await api.post('/admin/offerings', {
         id: editId || undefined,
-        title: form.title, category: form.category, summary: form.summary, description: form.description,
-        problemStatement: form.problemStatement, objectives: form.objectives, skillsRequired: form.skillsRequired,
-        expectedOutcomes: form.expectedOutcomes, startDate: form.startDate, applyBy: form.applyBy,
+        title: form.title, category: form.category, summary: form.summary,
+        startDate: form.startDate, applyBy: form.applyBy,
         mentorIds: form.mentorIds, prerequisites: form.prerequisites, weeks: form.weeks, allowRejoin: form.allowRejoin
       })
       toast.push(editId ? 'Saved.' : 'Saved as a draft. Publish it when it is ready.')
@@ -235,13 +265,27 @@ function Editor({ editId, onDone }) {
     >
       <Card title="The project">
         {field('title', 'Project name')}
-        {field('category', 'Category', { hint: 'Your own word for the kind of project.' })}
-        {field('summary', 'Short description', { rows: 2, hint: 'One or two lines, shown in the list learners see.' })}
-        {field('description', 'Full description', { rows: 4 })}
-        {field('problemStatement', 'The real-world problem', { rows: 3 })}
-        {field('objectives', 'Objectives', { rows: 3 })}
-        {field('skillsRequired', 'Skills required', { rows: 2 })}
-        {field('expectedOutcomes', 'Expected learning outcomes', { rows: 3 })}
+        <div className="mb-3">
+          <label className="form-label" htmlFor="f-category">Category</label>
+          <div className="d-flex flex-wrap gap-2">
+            <select id="f-category" className="form-select" style={{ maxWidth: 360 }} value={form.category || ''}
+              onChange={set('category')}>
+              <option value="">Choose a category…</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+              {form.category && !categories.includes(form.category) && (
+                <option value={form.category}>{form.category} (no longer on the list)</option>
+              )}
+            </select>
+            <button type="button" className="btn btn-quiet" onClick={addCategory}>Add a category</button>
+            {form.category && categories.includes(form.category) && (
+              <button type="button" className="btn btn-quiet" onClick={removeCategory}>Take off the list</button>
+            )}
+          </div>
+          <div className="small muted mt-1">
+            The list is yours to keep. Projects already filed under a category keep it if it is taken off.
+          </div>
+        </div>
+        {field('summary', 'Short description', { rows: 4, hint: 'What the project is, in a few lines. Learners see this in the list and on the project page.' })}
       </Card>
 
       <Card title="Dates" note="Five project weeks from the start date, then two weeks for submissions only.">
