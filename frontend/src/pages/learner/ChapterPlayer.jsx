@@ -72,7 +72,8 @@ export default function ChapterPlayer() {
   useEffect(() => {
     setOpenTopic(null)
     setTopicData(null)
-    setStep('watch')
+    /* the module page sends a learner here for one step: the test, teach back or task */
+    setStep(location.state?.step || 'watch')
     setAutoStart(false)
     setData(null)
     load()

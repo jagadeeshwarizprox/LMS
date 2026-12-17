@@ -41,8 +41,11 @@ export function useStudyClock(enabled) {
       if (!active.current || document.visibilityState !== 'visible') return
       active.current = false                       // must move again to count the next beat
       try {
+        /* the chapter page carries it in the address; the module page, which plays any
+           chapter's videos, marks the one playing on the body */
         const chapterId = window.location.pathname.startsWith('/learn/chapter/')
-          ? window.location.pathname.split('/').pop() : null
+          ? window.location.pathname.split('/').pop()
+          : document.body.dataset.studyChapter || null
         const r = await api.post('/learner/study/heartbeat', { chapterId })
         setState((s) => (s ? { ...s, liveMinutes: r.minutes } : s))
       } catch { /* offline, the sweep will settle it */ }
