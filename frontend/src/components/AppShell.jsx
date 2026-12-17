@@ -39,6 +39,7 @@ const NAV = {
   LEARNER: [
     ['Learning', [
       ['/learn', 'My roadmap', 'roadmap'],
+      ['/learn/opportunities', 'Project opportunities', 'projects'],
       ['/learn/project-work', 'My project', 'projects'],
       ['/learn/projects', 'Tasks', 'queues'],
       ['/learn/mock', 'Mock interviews', 'mock']
@@ -90,6 +91,7 @@ const NAV = {
       ['/week', 'Weekly sessions', 'sessions'],
       ['/week/repeating', 'Repeating sessions', 'slots'],
       ['/mentor/slots', 'My one to ones', 'slots'],
+      ['/mentor/announced-projects', 'My projects', 'projects'],
       ['/mentor/team', 'My team', 'people']
     ]]
   ],
@@ -118,6 +120,7 @@ const NAV = {
     ['Teaching', [
       ['/week', 'Weekly sessions', 'sessions'],
       ['/admin/coverage', 'Recording coverage', 'recordings'],
+      ['/admin/announced-projects', 'Announced projects', 'projects'],
       ['/admin/projects', 'Projects', 'projects'],
       ['/super/resources', 'Jobs and case studies', 'resources'],
       ['/admin/mentors', 'Mentors', 'people'],
@@ -182,7 +185,8 @@ const DETAIL_PARENTS = [
   ['/super/modules/', '/super/modules'],
   ['/super/courses/', '/super/courses'],
   ['/mentor/learners/', '/mentor/learners'],
-  ['/learn/chapter', '/learn']
+  ['/learn/chapter', '/learn'],
+  ['/learn/opportunities/', '/learn/opportunities']
 ]
 
 function parentOf(pathname) {
@@ -197,6 +201,7 @@ function crumbFor(pathname, role) {
     if (hit) return [section, hit[1]]
   }
   if (pathname.startsWith('/learn/chapter')) return ['Learning', 'Chapter']
+  if (pathname.startsWith('/learn/opportunities/')) return ['Learning', 'Project']
   if (pathname.startsWith('/super/chapters/')) return ['Content', 'Chapter']
   if (pathname.startsWith('/super/modules/')) return ['Content', 'Module']
   if (pathname.startsWith('/super/courses/')) return ['Content', 'Course']

@@ -7,6 +7,7 @@ import Avatar from '../../components/Avatar'
 import { RoadmapSkeleton } from '../../components/Skeletons'
 import Icon from '../../components/Icon'
 import HeldDialog from '../../components/HeldDialog'
+import { MentorProjectNotice } from '../../components/ProjectNotices'
 import { Bars, Trend } from '../../components/Charts'
 import { Card, Empty, Page, Stat, Tag, fmtDate, fmtDateTime } from '../../components/Ui'
 
@@ -175,6 +176,7 @@ export default function MentorHome() {
 
   return (
     <Page title="My desk" lede="What is waiting on you today, in the order it will bite.">
+      <MentorProjectNotice />
       {/*
         * Two doors, because a mentor thinks in two shapes. Their premium learners are
         * individuals they own end to end; their batches are cohorts. Everything else on

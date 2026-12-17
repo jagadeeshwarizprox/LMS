@@ -7,6 +7,7 @@ import GateRail from '../../components/GateRail'
 import FaqBlock from '../../components/FaqBlock'
 import Robot from '../../components/Robot'
 import ThisWeek from '../../components/ThisWeek'
+import { LearnerProjectNotice } from '../../components/ProjectNotices'
 import ContinueWatching from '../../components/ContinueWatching'
 import SecurePlayer from '../../components/SecurePlayer'
 import { RoadmapSkeleton } from '../../components/Skeletons'
@@ -167,6 +168,7 @@ export default function LearnerHome() {
         </div>
       )}
 
+      <LearnerProjectNotice />
       {(learner.modulesUnlocked || earlyOpen) && <ThisWeek />}
       {learner.modulesUnlocked && <ContinueWatching items={continueWatching} />}
       {!learner.modulesUnlocked && (

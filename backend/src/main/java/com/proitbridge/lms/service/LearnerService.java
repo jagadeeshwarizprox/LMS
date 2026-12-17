@@ -359,6 +359,58 @@ public class LearnerService {
     }
 
     /**
+     * Whether a learner has completed each of the given modules, by the same rule the
+     * roadmap uses: every published chapter of the module complete (in any order, its
+     * videos watched and "Mark as completed" pressed). A module that is unpublished, or
+     * has no published chapter, is not complete.
+     *
+     * Bulk reads: the modules, their chapters, those chapters' topics and this learner's
+     * progress rows, once each. Used for project eligibility.
+     *
+     * @return moduleId to {name, done, total, complete}, in the order asked
+     */
+    public Map<String, Map<String, Object>> moduleCompletion(String learnerId, Collection<String> moduleIds) {
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        if (moduleIds == null || moduleIds.isEmpty()) return out;
+        Map<String, CourseModule> mods = new HashMap<>();
+        moduleRepo.findAllById(moduleIds).forEach(m -> mods.put(m.getId(), m));
+        List<Chapter> chs = chapters.findByModuleIdIn(moduleIds).stream()
+                .filter(Chapter::isPublished).toList();
+        Map<String, List<Topic>> topicsByChapter = new HashMap<>();
+        if (!chs.isEmpty()) {
+            for (Topic t : topics.findByChapterIdIn(chs.stream().map(Chapter::getId).toList())) {
+                if (t.isActive()) topicsByChapter.computeIfAbsent(t.getChapterId(), k -> new ArrayList<>()).add(t);
+            }
+        }
+        Map<String, Progress> byChapter = new HashMap<>();
+        if (learnerId != null) {
+            for (Progress p : progress.findByLearnerId(learnerId)) byChapter.put(p.getChapterId(), p);
+        }
+        boolean anyOrder = GatePolicy.anyOrder();
+        for (String id : moduleIds) {
+            CourseModule m = mods.get(id);
+            int total = 0, done = 0;
+            if (m != null && m.isPublished()) {
+                boolean prereq = m.isOpenBeforeOnboarding();
+                for (Chapter c : chs) {
+                    if (!id.equals(c.getModuleId())) continue;
+                    total++;
+                    List<Topic> ts = topicsByChapter.getOrDefault(c.getId(), List.of());
+                    if (chapterComplete(c, byChapter.get(c.getId()), ts, prereq, prereq || anyOrder)) done++;
+                }
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("moduleId", id);
+            row.put("name", m == null ? "A module that no longer exists" : m.getName());
+            row.put("done", done);
+            row.put("total", total);
+            row.put("complete", total > 0 && done == total);
+            out.put(id, row);
+        }
+        return out;
+    }
+
+    /**
      * A chapter is finished when every topic in it has been watched and the three things
      * that are switched on have been done. A chapter with no topics is never finished,
      * because an empty chapter is a content gap, not a free pass.

@@ -4690,3 +4690,24 @@ body.dark .sheet-tabs button.on { background: var(--surface); border-bottom-colo
   .watch-side { position: static; max-height: none; }
 }
 .watch-tab { margin-top: 16px; }
+
+/* ---- announced projects ---- */
+.offering-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%;
+  border: 0; background: transparent; padding: 0; text-align: left; color: inherit;
+}
+.project-notice .offering-row { padding: 10px 0; }
+.project-notice .offering-row + .offering-row { border-top: 1px solid var(--line); }
+.project-notice { margin-bottom: 20px; }
+.offering-text { white-space: pre-line; font-size: .92rem; }
+.offering-facts { display: flex; flex-wrap: wrap; gap: 14px 28px; font-size: .92rem; }
+.offering-weeks { padding-left: 0; list-style: none; margin: 0; }
+.offering-weeks > li { padding: 8px 0; border-top: 1px solid var(--line); }
+.offering-weeks > li:first-child { border-top: 0; }
+.offering-found > li + li { border-top: 1px solid var(--line); }
+.elig-ok, .elig-no {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%;
+}
+.elig-ok { background: rgba(21, 128, 61, .12); color: #15803d; }
+.elig-no { background: rgba(185, 28, 28, .10); color: #b91c1c; }

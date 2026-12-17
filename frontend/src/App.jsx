@@ -78,6 +78,9 @@ const QuizDrafter = lazy(() => import('./pages/superadmin/QuizDrafter'))
 const ProjectBuilder = lazy(() => import('./pages/superadmin/ProjectBuilder'))
 const ProjectReview = lazy(() => import('./pages/mentor/ProjectReview'))
 const ProjectWorkspace = lazy(() => import('./pages/learner/ProjectWorkspace'))
+const ProjectOpportunities = lazy(() => import('./pages/learner/ProjectOpportunities'))
+const MentorProjects = lazy(() => import('./pages/mentor/MentorProjects'))
+const ProjectAnnouncements = lazy(() => import('./pages/admin/ProjectAnnouncements'))
 const Access = lazy(() => import('./pages/admin/Access'))
 const Coverage = lazy(() => import('./pages/admin/Coverage'))
 const Rubrics = lazy(() => import('./pages/superadmin/Rubrics'))
@@ -192,6 +195,8 @@ export default function App() {
       <Route path="/learn/projects" element={<Guard roles={['LEARNER']}><ProjectsAndTasks /></Guard>} />
       {/* the guided project workspace; /learn/projects stays as tasks and declared work */}
       <Route path="/learn/project-work" element={<Guard roles={['LEARNER']}><ProjectWorkspace /></Guard>} />
+      <Route path="/learn/opportunities" element={<Guard roles={['LEARNER']}><ProjectOpportunities /></Guard>} />
+      <Route path="/learn/opportunities/:id" element={<Guard roles={['LEARNER']}><ProjectOpportunities /></Guard>} />
       <Route path="/learn/mock" element={<Guard roles={['LEARNER']}><MockInterviews /></Guard>} />
       <Route path="/learn/batch" element={<Guard roles={['LEARNER']}><BatchSpace /></Guard>} />
       <Route path="/learn/resources" element={<Guard roles={['LEARNER']}><Resources /></Guard>} />
@@ -204,6 +209,7 @@ export default function App() {
       <Route path="/mentor/learners" element={<Guard roles={['MENTOR', 'ADMIN', 'SUPER_ADMIN']}><MyLearners /></Guard>} />
       <Route path="/mentor/learners/:id" element={<Guard roles={['MENTOR', 'ADMIN', 'SUPER_ADMIN']}><LearnerRecord /></Guard>} />
       <Route path="/mentor/projects" element={<Guard roles={['MENTOR', 'ADMIN', 'SUPER_ADMIN']}><ProjectReview /></Guard>} />
+      <Route path="/mentor/announced-projects" element={<Guard roles={['MENTOR', 'ADMIN', 'SUPER_ADMIN']}><MentorProjects /></Guard>} />
       <Route path="/mentor/slots" element={<Guard roles={['MENTOR', 'ADMIN', 'SUPER_ADMIN']}><MentorSlots /></Guard>} />
       <Route path="/mentor/tasks" element={<Guard roles={['MENTOR', 'ADMIN', 'SUPER_ADMIN']}><Tasks /></Guard>} />
       <Route path="/mentor/recordings" element={<Guard roles={['MENTOR', 'ADMIN', 'SUPER_ADMIN']}><MentorRecordings /></Guard>} />
@@ -239,6 +245,7 @@ export default function App() {
         element={<Guard roles={['MENTOR', 'ADMIN', 'SUPER_ADMIN']}><Analytics /></Guard>}
       />
       <Route path="/admin/projects" element={<Guard roles={['ADMIN', 'SUPER_ADMIN']}><AdminProjects /></Guard>} />
+      <Route path="/admin/announced-projects" element={<Guard roles={['ADMIN', 'SUPER_ADMIN']}><ProjectAnnouncements /></Guard>} />
       <Route path="/admin/access" element={<Guard roles={['ADMIN', 'SUPER_ADMIN']}><Access /></Guard>} />
       <Route path="/admin/coverage" element={<Guard roles={['ADMIN', 'SUPER_ADMIN']}><Coverage /></Guard>} />
       <Route path="/super/rubrics" element={<Guard roles={['ADMIN', 'SUPER_ADMIN']}><Rubrics /></Guard>} />
