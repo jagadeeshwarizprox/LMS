@@ -59,7 +59,9 @@ export default function OfferingDetails({ o, showModules = true }) {
 
       {showModules && o.prerequisiteModules?.length > 0 && (
         <div className="mb-3">
-          <div className="eyebrow mb-1">Modules needed</div>
+          <div className="eyebrow mb-1">
+            {o.modulesRequired === false ? 'Modules (recommended, anyone can apply)' : 'Modules needed'}
+          </div>
           <ul className="list-unstyled mb-0">
             {o.prerequisiteModules.map((m) => (
               <li key={m.moduleId} className="d-flex align-items-center gap-2 py-1">

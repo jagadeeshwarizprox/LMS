@@ -41,6 +41,12 @@ public class ProjectOffering {
     private String applyBy;
     @Indexed private List<String> mentorIds = new ArrayList<>();
     private List<Prerequisite> prerequisites = new ArrayList<>();
+    /**
+     * On (the default): a learner must complete every mandatory module to apply. Off:
+     * anyone may apply, and the modules are shown as recommended only. Projects saved
+     * before this switch existed read as on.
+     */
+    private boolean modulesRequired = true;
     private List<Week> weeks = new ArrayList<>();
     /** A learner a mentor removed may apply again by themselves. Off: only with a new permission. */
     private boolean allowRejoin;
@@ -96,6 +102,8 @@ public class ProjectOffering {
     public void setPrerequisites(List<Prerequisite> prerequisites) { this.prerequisites = prerequisites; }
     public List<Week> getWeeks() { return weeks; }
     public void setWeeks(List<Week> weeks) { this.weeks = weeks; }
+    public boolean isModulesRequired() { return modulesRequired; }
+    public void setModulesRequired(boolean modulesRequired) { this.modulesRequired = modulesRequired; }
     public boolean isAllowRejoin() { return allowRejoin; }
     public void setAllowRejoin(boolean allowRejoin) { this.allowRejoin = allowRejoin; }
     public String getStatus() { return status; }

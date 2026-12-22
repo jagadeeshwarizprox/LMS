@@ -177,6 +177,7 @@ public class ProjectOfferingService {
         o.setStartDate(dateOrNull(body.getStartDate(), "start date"));
         o.setApplyBy(dateOrNull(body.getApplyBy(), "application closing date"));
         o.setAllowRejoin(body.isAllowRejoin());
+        o.setModulesRequired(body.isModulesRequired());
 
         /* mentors: active mentor accounts only, each once */
         Set<String> mentorIds = new LinkedHashSet<>();
@@ -567,7 +568,8 @@ public class ProjectOfferingService {
         List<Map<String, Object>> out = new ArrayList<>();
         for (ProjectOffering.Prerequisite p : o.getPrerequisites()) {
             Map<String, Object> r = new LinkedHashMap<>(done.getOrDefault(p.getModuleId(), Map.of("moduleId", p.getModuleId())));
-            r.put("mandatory", p.isMandatory());
+            /* with the project's switch off, nothing blocks: every module reads as recommended */
+            r.put("mandatory", p.isMandatory() && o.isModulesRequired());
             if (learnerId == null) { r.remove("done"); r.remove("complete"); }
             out.add(r);
         }
@@ -597,6 +599,7 @@ public class ProjectOfferingService {
         v.put("weeks", weekRows(o));
         v.put("prerequisites", o.getPrerequisites());
         v.put("allowRejoin", o.isAllowRejoin());
+        v.put("modulesRequired", o.isModulesRequired());
         return v;
     }
 

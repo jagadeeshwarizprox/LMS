@@ -18,7 +18,8 @@ import { Card, Empty, LoadError, Loading, Page, Switch, fmtDate } from '../../co
 const BLANK = {
   title: '', category: '', summary: '', startDate: '', applyBy: '', mentorIds: [],
   prerequisites: [], weeks: [1, 2, 3, 4, 5].map((n) => ({ number: n, title: '', agenda: '' })),
-  allowRejoin: false
+  allowRejoin: false,
+  modulesRequired: true
 }
 
 export default function ProjectAnnouncements() {
@@ -232,7 +233,8 @@ function Editor({ editId, onDone }) {
         id: editId || undefined,
         title: form.title, category: form.category, summary: form.summary,
         startDate: form.startDate, applyBy: form.applyBy,
-        mentorIds: form.mentorIds, prerequisites: form.prerequisites, weeks: form.weeks, allowRejoin: form.allowRejoin
+        mentorIds: form.mentorIds, prerequisites: form.prerequisites, weeks: form.weeks, allowRejoin: form.allowRejoin,
+        modulesRequired: form.modulesRequired
       })
       toast.push(editId ? 'Saved.' : 'Saved as a draft. Publish it when it is ready.')
       onDone(saved.id)
@@ -313,19 +315,28 @@ function Editor({ editId, onDone }) {
       </Card>
 
       <Card title="Modules needed"
-        note="A learner can apply once every mandatory module is completed (Mark as completed on all its chapters). Recommended ones are shown but do not block anyone.">
+        note={form.modulesRequired
+          ? 'A learner can apply once every mandatory module is completed (Mark as completed on all its chapters). Recommended ones are shown but do not block anyone.'
+          : 'Any learner can apply. The modules below are shown to learners as recommended only.'}>
+        <div className="mb-3">
+          <Switch
+            checked={form.modulesRequired}
+            onChange={(v) => setForm((f) => ({ ...f, modulesRequired: v }))}
+            label="Learners must complete the mandatory modules to apply"
+          />
+        </div>
         {form.prerequisites.length > 0 && (
           <ul className="list-unstyled mb-3">
             {form.prerequisites.map((p) => (
               <li key={p.moduleId} className="d-flex flex-wrap align-items-center gap-3 py-2 border-bottom">
                 <span className="me-auto">{moduleName(p.moduleId)}</span>
-                <Switch
+                {form.modulesRequired && <Switch
                   checked={p.mandatory}
                   label={p.mandatory ? 'Mandatory' : 'Recommended'}
                   onChange={(v) => setForm((f) => ({
                     ...f, prerequisites: f.prerequisites.map((x) => (x.moduleId === p.moduleId ? { ...x, mandatory: v } : x))
                   }))}
-                />
+                />}
                 <button className="btn btn-quiet btn-sm"
                   onClick={() => setForm((f) => ({ ...f, prerequisites: f.prerequisites.filter((x) => x.moduleId !== p.moduleId) }))}>
                   Remove

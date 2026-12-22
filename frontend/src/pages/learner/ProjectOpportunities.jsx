@@ -136,7 +136,11 @@ function Detail({ id }) {
           </>
         )}
         {mandatory.length === 0 && (
-          <div className="small muted mt-2">This project has no mandatory modules.</div>
+          <div className="small muted mt-2">
+            {o.modulesRequired === false
+              ? 'Any learner can apply to this project. The modules above are recommended.'
+              : 'This project has no mandatory modules.'}
+          </div>
         )}
         {e.permitted && !e.modulesComplete && o.my?.status !== 'JOINED' && (
           <div className="small mt-2">A mentor has given you permission to apply.</div>
